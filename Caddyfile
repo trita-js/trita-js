@@ -1,0 +1,33 @@
+# The local domain names of compose.yaml, all on http://…localhost:8000. Each name goes to the service with
+# the same name: dev- is a dev server with Vite, without it the production build. Caddy listens on
+# 80 in its container; compose publishes that as 8000. A name matches without the port.
+{
+	# Locally plain HTTP: no certificates, no redirect to HTTPS.
+	auto_https off
+}
+
+http://dev-docs.localhost {
+	reverse_proxy dev-docs:5173
+}
+
+# The production builds: the name without dev-. The images listen on 3000 (PORT in the Dockerfile).
+http://docs.localhost {
+	reverse_proxy docs:3000
+}
+
+http://dev-hello-hono.localhost {
+	reverse_proxy dev-hello-hono:5173
+}
+
+http://dev-hello-fetch.localhost {
+	reverse_proxy dev-hello-fetch:5173
+}
+
+http://dev-webshop.localhost {
+	reverse_proxy dev-webshop:5173
+}
+
+# Any other name: say so, instead of an empty page.
+http:// {
+	respond "No app at this name. See compose.yaml for the names." 404
+}

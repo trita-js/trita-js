@@ -1,0 +1,112 @@
+export const title = "A shared cache store";
+export const description = "Let several servers share the data of cacheResult(), with a store on Redis or another database.";
+
+# A shared cache store
+
+By default, every server keeps cached data in its own memory. With several servers, `invalidateTags()` then only reaches the
+one that runs it. Give them a store that they share, and it reaches them all.
+
+A store is an object with five functions. Trita.js decides what is in an item and whether it is still valid: the store
+only keeps it.
+
+## A store on Redis
+
+This is a complete store, with the package `redis`:
+
+```ts
+// src/cache.ts
+import { createClient, RESP_TYPES } from "redis";
+import { createCache, type CacheStore } from "trita-js/server";
+
+// Is Redis unreachable? Then commands fail right away instead of waiting,
+// and the app runs on without the cache.
+const client = createClient({
+  url: process.env.REDIS_URL,
+  disableOfflineQueue: true,
+});
+client.on("error", (error) => console.error("Redis:", error));
+client.connect().catch(() => {}); // no await: the app also starts without Redis
+
+const clientForBytes = client.withTypeMapping({
+  [RESP_TYPES.BLOB_STRING]: Buffer,
+});
+const ITEM_PREFIX = "my-site:item:";
+const TIMES_KEY = "my-site:invalidation-times";
+
+const store: CacheStore = {
+  async get(key) {
+    return (await clientForBytes.get(ITEM_PREFIX + key)) ?? undefined;
+  },
+  async set(key, item, maxAgeSeconds) {
+    await client.set(ITEM_PREFIX + key, Buffer.from(item), {
+      PX: Math.ceil(maxAgeSeconds * 1000),
+    });
+  },
+  async getTime() {
+    const [seconds, microseconds] = await client.sendCommand<[string, string]>([
+      "TIME",
+    ]);
+    return Number(seconds) * 1000 + Math.floor(Number(microseconds) / 1000);
+  },
+  async getTagInvalidationTimes(tags) {
+    return (await client.zmScore(TIMES_KEY, tags)).map(
+      (time) => time ?? undefined,
+    );
+  },
+  async setTagInvalidationTime(tags, time, maxAgeSeconds) {
+    // GT: a later time that is there already stays.
+    await client.zAdd(
+      TIMES_KEY,
+      tags.map((value) => ({ value, score: time })),
+      { comparison: "GT" },
+    );
+    await client.zRemRangeByScore(
+      TIMES_KEY,
+      "-inf",
+      time - maxAgeSeconds * 1000,
+    );
+  },
+};
+
+export const { cacheResult, invalidateTags } = createCache({ store });
+```
+
+Everything else stays the same: `cacheResult()` and `invalidateTags()` work as in [Caching data](/caching-data).
+
+## A store on another database
+
+Any database works that all servers can reach, if your store keeps to four rules:
+
+1. **One clock.** `getTime()` gives the time of the database, in milliseconds. The clocks of your servers differ.
+2. **The latest time wins.** `setTagInvalidationTime()` never replaces a time with an earlier one.
+3. **Invalidation times disappear all together, or not at all.** A database that is full may throw things away. Trita.js
+   notices when all times are gone, and fetches the data again. It cannot notice that a single one is gone. In Redis they
+   are therefore in one key.
+4. **What is written can be read at once**, by every server. Do not read from a replica that lags behind.
+
+Items may disappear at any moment: they are then fetched again. Does your database not remove items by itself after
+`maxAgeSeconds`? Then remove them regularly.
+
+## When the store fails
+
+A page never fails because of the store. If the store gives an error, or takes longer than half a second, the data is
+fetched as if there were no cache.
+
+`invalidateTags()` does throw, after five seconds or at an error. A webhook then answers with an error, and the sender can
+try again.
+
+You can choose both limits:
+
+```ts
+export const { cacheResult, invalidateTags } = createCache({
+  store,
+  readWriteTimeoutMilliseconds: 200,
+  invalidateTagsTimeoutMilliseconds: 10_000,
+});
+```
+
+## Deploys and backups
+
+- **After a deploy the cache starts empty**, so that a new version never reads data in an old format. Set `TRITA_BUILD_ID`
+  during the build to choose the id yourself: servers with the same id share their data.
+- **After you restore a backup, empty the cache.** The backup may miss a recent invalidation.

@@ -1,0 +1,49 @@
+export const title = "Limitations and versions";
+export const description = "What Trita.js does not do, and which versions belong together.";
+
+# Limitations and versions
+
+## Versions
+
+| | Version |
+|---|---|
+| Node | 22.18 or later |
+| React and React DOM | 19.3.1, or a later 19.3 version |
+| Vite | 8 |
+| <ForBase base="hono">Hono</ForBase><ForBase base="fetch">srvx, or another server for a fetch handler</ForBase> | <ForBase base="hono">5</ForBase><ForBase base="fetch">1</ForBase> |
+
+Trita.js is at version 0.x. A minor version (0.2.0) can break your app, and a patch version (0.1.1) does not. The
+[changelog](https://github.com/trita-js/trita-js/blob/main/packages/trita-js/CHANGELOG.md) says what changes.
+
+### The version of React
+
+Server Components themselves are stable in React 19. The part that a framework builds on is not: it can change in any
+minor version. Trita.js therefore accepts only one minor version: 19.3, from 19.3.1 on.
+
+- **A patch, such as 19.3.2**, you can install yourself. Give `react` and `react-dom` the same version. A fix in
+  `react-server-dom-webpack`, a package of React that Trita.js brings along, comes with an update of your lockfile.
+- **A new minor version, such as 19.4**, comes with a new version of Trita.js. Update them together.
+
+With another version, npm refuses to install, and Vite shows a warning when it starts or builds.
+
+## What Trita.js does not do
+
+- **Navigate in the browser.** Every link loads a page, and state starts again. See
+  [What happens when you click a link](/how-it-works#what-happens-when-you-click-a-link).
+- **Generate a static site.** Every page is rendered on request. A [cache in front of your app](/caching-pages) saves
+  most of that work.
+- **Send a page without React.** Every page loads React in the browser, also without client components of your own.
+- **Sessions, login, translations, images.** Use a package, or what you have already.
+
+## Known limitations
+
+- **Only Node is supported for now**, from version 22.18. Other runtimes are not tested.
+- **A page with a Content Security Policy does not stream**, and neither does a page that a shared cache may keep.
+- **After a call to a server function, the page does not render again.** Return the new state, or redirect.
+- **A server component that you fetch comes in one piece.** It does not stream.
+- **`redirect()` and `notFound()` inside `<Suspense>` cannot change the status anymore.** The browser does go to the new
+  address.
+- **`cacheResult()` has no `stale-while-revalidate`.** When data has expired, the next request waits for the new data. On
+  one server, requests at the same time share that call.
+- **In production, an open page can be of an older version than the server.** You decide what then happens, with
+  `isFromOtherBuild`. See [When a call fails](/forms#when-a-call-fails).

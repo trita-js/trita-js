@@ -1,0 +1,180 @@
+export const title = "Routes and responses";
+export const description = "Give a page an address, choose the status and the headers, and redirect.";
+
+# Routes and responses
+
+A route is a handler that returns a `Response`. For a page, `renderHtmlResponse()` makes one from a component.
+
+<ForBase base="hono">
+
+```tsx
+// src/server.tsx
+import { renderHtmlResponse } from "trita-js/server/hono";
+
+app.get("/articles", (c) => renderHtmlResponse(c, <ArticlesPage />));
+app.get("/articles/:slug", (c) =>
+  renderHtmlResponse(c, <ArticlePage slug={c.req.param("slug")} />),
+);
+```
+
+Routes, parameters and middleware are those of [Hono](https://hono.dev/docs/api/routing). Pass what the page needs as
+props.
+
+</ForBase>
+<ForBase base="fetch">
+
+```tsx
+// src/server.tsx
+import { notFound } from "trita-js/server";
+import { renderHtmlResponse } from "trita-js/server/fetch";
+
+const articlePattern = new URLPattern({ pathname: "/articles/:slug" });
+
+async function route(request: Request): Promise<Response> {
+  const { pathname } = new URL(request.url);
+  if (pathname === "/articles")
+    return renderHtmlResponse(request, <ArticlesPage />);
+
+  const slug = articlePattern.exec(request.url)?.pathname.groups.slug;
+  if (slug)
+    return renderHtmlResponse(
+      request,
+      <ArticlePage slug={decodeURIComponent(slug)} />,
+    );
+
+  notFound();
+}
+```
+
+`URLPattern` is part of Node. You can use any router that works with a `Request`. Pass what the page needs as props.
+
+</ForBase>
+
+## Status and headers
+
+<ForBase base="hono">
+
+Set headers on `c`, and give the status as the third argument:
+
+```tsx
+import { renderHtmlResponse } from "trita-js/server/hono";
+
+app.get("/maintenance", (c) => {
+  c.header("Retry-After", "3600");
+  return renderHtmlResponse(c, <MaintenancePage />, 503);
+});
+```
+
+</ForBase>
+<ForBase base="fetch">
+
+The third argument is the same as that of `new Response()`:
+
+```tsx
+import { renderHtmlResponse } from "trita-js/server/fetch";
+
+return renderHtmlResponse(request, <MaintenancePage />, {
+  status: 503,
+  headers: { "Retry-After": "3600" },
+});
+```
+
+</ForBase>
+
+## Redirect
+
+If you know in the handler that the page is somewhere else, <ForBase base="hono">use the redirect of Hono: `c.redirect("/new-address", 301)`</ForBase><ForBase base="fetch">return a response with a `Location`</ForBase>.
+Often you only know once the data is there. Then call `redirect()` in the component:
+
+```tsx
+import { notFound, redirect } from "trita-js/server";
+
+export default async function ArticlePage({ slug }: { slug: string }) {
+  const article = await getArticle(slug);
+  if (!article) notFound();
+  if (article.slug !== slug) redirect(`/articles/${article.slug}`, 301);
+  return <h1>{article.title}</h1>;
+}
+```
+
+The default status is 303: the browser then fetches the new address with a GET, also after a form. `notFound()` shows
+your 404 page, see [Errors and 404](/errors).
+
+Both functions throw, so nothing after them runs. Do not call them inside a `try` that catches everything.
+
+**Check an address that comes from outside**, such as `?next=/account`. Otherwise someone can make a link to your site
+that ends on theirs:
+
+```ts
+import { redirect } from "trita-js/server";
+
+/** `origin` is that of your own site. */
+export function redirectWithinSite(address: string, origin: string): never {
+  const next = new URL(address, origin);
+  redirect(next.origin === origin ? next.href : "/");
+}
+```
+
+## A response of your own
+
+To stop a component with another response, throw a `ResponseSignal`:
+
+```tsx
+import { ResponseSignal } from "trita-js/server";
+
+if (article.isWithdrawn)
+  throw new ResponseSignal(new Response("Gone", { status: 410 }));
+```
+
+Not everything is a page. A handler can return any `Response`, such as JSON, a feed or a file:
+
+<ForBase base="hono">
+
+```ts
+app.get("/health", (c) => c.json({ ok: true }));
+```
+
+</ForBase>
+<ForBase base="fetch">
+
+```ts
+if (pathname === "/health") return Response.json({ ok: true });
+```
+
+</ForBase>
+
+## A page for another method
+
+A page is not tied to GET. With `QUERY`, for example, the input is in the body instead of in the URL:
+
+<ForBase base="hono">
+
+```tsx
+import { renderHtmlResponse } from "trita-js/server/hono";
+
+app.query("/preview", async (c) => {
+  const article = parseArticle(await c.req.json()); // check what comes in
+  return renderHtmlResponse(c, <ArticlePreview article={article} />);
+});
+```
+
+</ForBase>
+<ForBase base="fetch">
+
+```tsx
+import { renderHtmlResponse } from "trita-js/server/fetch";
+
+if (pathname === "/preview" && request.method === "QUERY") {
+  const article = parseArticle(await request.json()); // check what comes in
+  return renderHtmlResponse(request, <ArticlePreview article={article} />);
+}
+```
+
+</ForBase>
+
+## Good to know
+
+- **Call `redirect()` and `notFound()` outside `<Suspense>`.** Inside it, the status may already have been sent. See
+  [Fetching data](/fetching-data#what-belongs-outside-suspense).
+- **`throw new Response()` is not sent.** It counts as an error, and Trita.js says so. Throw a `ResponseSignal`.
+- <ForBase base="hono">**`requestScope()` comes before the routes.** Without it, `getRequestUrl()`, caching and server functions do not work. After it, the order of `csp()`, `httpCacheHeaders()` and `serverFunctions()` does not matter.</ForBase><ForBase base="fetch">**Everything happens inside `runInRequestScope()`.** Without it, `getRequestUrl()`, caching and server functions do not work.</ForBase>

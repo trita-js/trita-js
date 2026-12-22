@@ -1,0 +1,194 @@
+export const title = "Content Security Policy";
+export const description = "Only let scripts run that you allowed, with a policy that Trita.js completes for each page.";
+
+# Content Security Policy
+
+A Content Security Policy tells the browser which scripts may run. If someone manages to put a script in your page, the
+browser then refuses it.
+
+<ForBase base="hono">
+
+```tsx
+// src/server.tsx
+import { csp, requestScope } from "trita-js/server/hono";
+
+app.use(requestScope());
+app.use(
+  csp({
+    policy: {
+      "script-src": ["'self'"],
+      "object-src": ["'none'"],
+      "base-uri": ["'none'"],
+      "frame-ancestors": ["'self'"],
+    },
+  }),
+);
+```
+
+</ForBase>
+<ForBase base="fetch">
+
+```tsx
+// src/server.tsx
+import { runInRequestScope, withCsp } from "trita-js/server/fetch";
+
+const respondWithCsp = withCsp(
+  // Your handler, with its error handling: the error page has the policy too.
+  respond,
+  {
+    policy: {
+      "script-src": ["'self'"],
+      "object-src": ["'none'"],
+      "base-uri": ["'none'"],
+      "frame-ancestors": ["'self'"],
+    },
+  },
+);
+
+const handle = (request: Request) =>
+  runInRequestScope(request, () => respondWithCsp(request));
+```
+
+</ForBase>
+
+This allows scripts from your own site only. React needs a few inline scripts, and Trita.js adds their hashes for each
+page. The policy has no nonce, so a page can still be [cached](/caching-pages).
+
+## An inline script of your own
+
+Allow it in the component that renders it, with exactly the same text:
+
+```tsx
+import { addCspHashOfText } from "trita-js/server";
+
+const THEME_SCRIPT = `
+  const theme = localStorage.getItem("theme") ?? "light";
+  document.documentElement.dataset.theme = theme;
+`;
+
+export default function ThemeScript() {
+  addCspHashOfText("script-src", THEME_SCRIPT);
+  return <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />;
+}
+```
+
+For a `<style>`, use `"style-src"`. Without a `style-src` or a `default-src` in your policy, every style is allowed
+already, and the hash changes nothing.
+
+This script changes `<html>` before React is there. Put `suppressHydrationWarning` on your `<html>`, or React reports the
+difference in development.
+
+**Only allow text that you trust.** The hash says that this script is good. If the text comes from a CMS, everyone who can
+edit there can run scripts on your site.
+
+## Something from another site
+
+Does a page show a video from elsewhere? Allow the address where you use it:
+
+```tsx
+import { addCspSrc } from "trita-js/server";
+
+export default function Video({ url }: { url: string }) {
+  addCspSrc("frame-src", url);
+  return <iframe src={url} title="Video" />;
+}
+```
+
+Only pages with a video then allow it. An address that ends in `/` allows everything below it.
+
+Such an addition never makes the policy stricter. Without a `frame-src` or a `default-src`, every frame is allowed
+already, and nothing changes.
+
+What the whole site uses, put in the policy itself:
+
+```ts
+{
+  "script-src": ["'self'", "https://analytics.example.com"],
+  "img-src": ["'self'", "https://images.example.com"],
+}
+```
+
+## Try it out
+
+In development, the browser reports what the policy would block, but blocks nothing: open the console. In production the
+policy applies.
+
+To start with reporting only in production too, set the header yourself:
+
+```ts
+// src/csp-headers.ts
+import { extendCsp, formatCsp, type SetCspHeaders } from "trita-js/server";
+
+export const setCspHeaders: SetCspHeaders = (report, { headers }) => {
+  headers.set(
+    "Content-Security-Policy-Report-Only",
+    formatCsp(extendCsp(report.policy, report.sources)),
+  );
+};
+```
+
+`report.policy` is your policy, and `report.sources` is what this page adds to it. Pass your function on:
+
+<ForBase base="hono">
+
+```tsx
+// src/server.tsx
+import { csp } from "trita-js/server/hono";
+import { setCspHeaders } from "./csp-headers";
+
+app.use(csp({ policy: { "script-src": ["'self'"] }, setCspHeaders }));
+```
+
+</ForBase>
+<ForBase base="fetch">
+
+```tsx
+// src/server.tsx
+import { withCsp } from "trita-js/server/fetch";
+import { setCspHeaders } from "./csp-headers";
+
+const respondWithCsp = withCsp(
+  respond, // your handler, as above
+  { policy: { "script-src": ["'self'"] }, setCspHeaders },
+);
+```
+
+</ForBase>
+
+Is there a policy already, and do you want to try a stricter one next to it? `setDefaultCspHeaders()` sets yours as
+Trita.js does by itself, and you add the other:
+
+```ts
+// src/csp-headers.ts
+import {
+  extendCsp,
+  formatCsp,
+  setDefaultCspHeaders,
+  type SetCspHeaders,
+} from "trita-js/server";
+
+const stricterPolicy = { "default-src": ["'self'"] };
+
+export const setCspHeaders: SetCspHeaders = (report, response) => {
+  setDefaultCspHeaders(report, response);
+  response.headers.set(
+    "Content-Security-Policy-Report-Only",
+    formatCsp(extendCsp(stricterPolicy, report.sources)),
+  );
+};
+```
+
+## Good to know
+
+- **A page with a policy does not stream.** The header goes out first, and it needs the hashes of the whole page.
+- **An image inside both `<ViewTransition>` and `<Suspense>` stays hidden.** React shows that part with an inline script,
+  which the policy blocks. Give the image `loading="lazy"`, or the `<ViewTransition>` `default="none"`. In development,
+  Trita.js warns about it.
+- **Leave out `'strict-dynamic'`.** The browser then ignores `'self'`, and the scripts of the page do not run.
+- **With `style-src`, the `style` attribute needs `'unsafe-inline'`.** React writes one for every `style={…}`.
+- **A policy that a route sets itself stays.** Trita.js adds the directives that are missing, and the hashes.
+- **Call `addCspSrc()` and `addCspHashOfText()` in the component**, not inside `cacheResult()`: on the next request that function
+  does not run.
+- **A [server component that you fetch](/fetching-server-components) cannot add anything.** The page keeps the policy it was
+  loaded with. So allow it in the page.
+- **Only HTML gets the policy.** Other responses pass through unchanged.

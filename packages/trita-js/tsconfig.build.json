@@ -1,0 +1,18 @@
+{
+  // The build of the published package: JavaScript and type declarations in dist/, next to each other. In this
+  // repository the apps use the TypeScript sources directly (package.json "exports"); a published package gets
+  // dist/ (its "publishConfig"), because Node does not run TypeScript from node_modules.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "outDir": "dist",
+    "rootDir": "src",
+    "declaration": true,
+    // The sources are not in the package: the source maps carry them.
+    "sourceMap": true,
+    "inlineSources": true,
+    // The sources import "./csp.ts"; the JavaScript imports "./csp.js".
+    "rewriteRelativeImportExtensions": true
+  },
+  "include": ["src"]
+}

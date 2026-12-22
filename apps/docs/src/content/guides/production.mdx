@@ -1,0 +1,125 @@
+export const title = "In production";
+export const description = "Build and run your app, behind a proxy and on several servers.";
+
+# In production
+
+`vite build` makes three folders:
+
+- `dist/rsc`: the server. Start it with `NODE_ENV=production node dist/rsc/server.js`.
+- `dist/ssr`: what the server uses to make HTML of a page.
+- `dist/client`: the files for the browser. Your app serves them.
+
+Next to those, the server needs `package.json` and the packages under `dependencies`. In a container:
+
+```dockerfile
+FROM node:26-alpine AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY . .
+RUN npm run build && npm prune --omit=dev
+
+FROM node:26-alpine
+ENV NODE_ENV=production
+WORKDIR /app
+COPY --from=build /app/package.json ./
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/dist ./dist
+USER node
+EXPOSE 3000
+CMD ["node", "dist/rsc/server.js"]
+```
+
+With a `.dockerignore`, so that what is on your own machine does not end up in the build:
+
+```
+node_modules
+dist
+.git
+.env*.local
+```
+
+This is with npm. With another package manager, copy its own lockfile and use its own commands.
+
+`NODE_ENV=production` is needed: without it, React runs in development mode. Environment variables are read when the server
+runs, except `import.meta.env.VITE_…`, which are fixed in the build.
+
+## Behind a proxy
+
+Usually a proxy in front of your app takes care of HTTPS. Your app then gets a request for `http://…`, and that is what
+`getRequestUrl()` gives. A check that compares the address with the `Origin` header can also refuse a form.
+
+The proxy tells the real protocol in `X-Forwarded-Proto`, and has to pass on `Host`.
+<ForBase base="fetch">Tell srvx which proxy it may believe:</ForBase><ForBase base="hono">Use that header before anything reads the address:</ForBase>
+
+<ForBase base="fetch">
+
+```ts
+// src/production-server.ts
+import { serve } from "srvx";
+import app from "./server";
+
+const server = serve({
+  fetch: (request) => app.fetch(request),
+  gracefulShutdown: false,
+  trustProxy: ["10.0.0.5"], // the address of the proxy
+});
+
+// Let running requests finish when the process has to stop.
+for (const signal of ["SIGTERM", "SIGINT"] as const) {
+  process.once(signal, async () => {
+    await server.close();
+    process.exit(0);
+  });
+}
+```
+
+</ForBase>
+<ForBase base="hono">
+
+```ts
+// src/server.tsx, as the first middleware
+app.use(async (c, next) => {
+  if (
+    process.env.TRUST_PROXY === "true" &&
+    c.req.header("X-Forwarded-Proto") === "https"
+  ) {
+    const { method, headers, body, signal } = c.req.raw;
+    const url = new URL(c.req.url);
+    url.protocol = "https:";
+    const hasBody = method !== "GET" && method !== "HEAD";
+    c.req.raw = new Request(url, {
+      method,
+      headers,
+      signal,
+      ...(hasBody && { body, duplex: "half" }),
+    } as RequestInit);
+  }
+  await next();
+});
+```
+
+</ForBase>
+
+**Only trust the header if it comes from your proxy.** Anyone can send it. <ForBase base="hono">So only turn this on if visitors cannot reach the app around the proxy.</ForBase>
+
+Does the proxy collect a response before it passes it on? Then slow parts no longer arrive one by one. Turn buffering off
+for your pages. The same goes for compression: it must send on each part right away.
+
+## Several servers
+
+Run the same build everywhere. Then all pages, scripts and calls fit together, whichever server answers.
+
+- **Share the [data cache](/caching-data)** with [a store](/shared-cache-store). Otherwise `invalidateTags()` only reaches one server.
+- **If you build on each server separately**, set `TRITA_BUILD_ID` to the same value everywhere, such as the commit. If you
+  write server functions inside a component, also pass them the same
+  <ForBase base="hono">[`encryptionKey`](/api#serverfunctions)</ForBase><ForBase base="fetch">[`encryptionKey`](/api#serverfunctionsendpoint)</ForBase>.
+
+## Check before you go live
+
+- [An error page and a 404 page](/errors), and errors that go to your logging.
+- [A Content Security Policy](/content-security-policy).
+- [Cache headers](/caching-pages) on your pages.
+- After every deploy, an empty cache in front of your app: the pages in it ask for scripts of the previous version.
+- A limit on the size of a request body.
+- Input checks in [every server function](/forms#every-function-is-public).

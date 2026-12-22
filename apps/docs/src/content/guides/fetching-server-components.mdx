@@ -1,0 +1,235 @@
+export const title = "Fetching server components separately";
+export const description = "Replace a part of the page without loading the page again, such as search results or a live preview.";
+
+# Fetching server components separately
+
+Sometimes one part of a page has to change, such as the results while someone types. Give that part an address of its
+own, and fetch it from a client component. It stays a server component: its code does not go to the browser.
+
+<ForBase base="hono">
+
+```tsx
+// src/server.tsx
+import { renderServerComponentResponse } from "trita-js/server/hono";
+
+app.get("/search/results", (c) => {
+  return renderServerComponentResponse(
+    c,
+    <SearchResults query={c.req.query("q") ?? ""} />,
+  );
+});
+```
+
+</ForBase>
+<ForBase base="fetch">
+
+```tsx
+// src/server.tsx
+import { renderServerComponentResponse } from "trita-js/server/fetch";
+
+if (pathname === "/search/results") {
+  const query = new URL(request.url).searchParams.get("q") ?? "";
+  return renderServerComponentResponse(
+    request,
+    <SearchResults query={query} />,
+  );
+}
+```
+
+</ForBase>
+
+In the browser, `parseServerComponent()` turns the response into something React can render:
+
+```tsx
+// src/SearchBox.tsx
+"use client";
+
+import { useEffect, useState, type ReactNode } from "react";
+import { parseServerComponent } from "trita-js/client";
+
+export default function SearchBox({
+  initialQuery,
+  children,
+}: {
+  initialQuery: string;
+  children: ReactNode;
+}) {
+  const [query, setQuery] = useState(initialQuery);
+  const [results, setResults] = useState(children);
+
+  useEffect(() => {
+    if (query === initialQuery) return setResults(children);
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const response = await fetch(
+          `/search/results?q=${encodeURIComponent(query)}`,
+          { signal: controller.signal },
+        );
+        setResults(await parseServerComponent(response));
+      } catch {
+        if (!controller.signal.aborted)
+          setResults(<p>Search does not work right now.</p>);
+      }
+    }, 150);
+    // The next letter stops this request:
+    // an old answer never replaces a new one.
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [query, initialQuery, children]);
+
+  return (
+    <form action="/search">
+      <input
+        type="search"
+        name="q"
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+        aria-label="Search"
+      />
+      {results}
+    </form>
+  );
+}
+```
+
+The page renders the first results itself, with the same component:
+
+```tsx
+<SearchBox initialQuery={query}>
+  <SearchResults query={query} />
+</SearchBox>
+```
+
+Without JavaScript this is an ordinary form that loads `/search?q=…`. The search box of this site works the same way.
+
+## You do the request
+
+`parseServerComponent()` only reads the response. The method, the headers, stopping and trying again are those of
+`fetch()`. The status is yours as well: a 422 with a server component in it is parsed like any other.
+
+It throws a `ServerComponentError` if there is no server component in the response, for example because it is an error page:
+
+```tsx
+import { ServerComponentError } from "trita-js/client";
+
+if (error instanceof ServerComponentError && error.isFromOtherBuild)
+  location.reload();
+```
+
+`isFromOtherBuild` means that you deployed a new version while the page was open. The part then does not fit the page
+anymore.
+
+## Example: a live preview
+
+An editor changes an article in a CMS, and sees the page next to it in an iframe. The CMS sends what is being typed to the
+iframe with `postMessage()`, and the page renders it on the server:
+
+```tsx
+// src/LivePreview.tsx
+"use client";
+
+import { useEffect, useState, type ReactNode } from "react";
+import { parseServerComponent } from "trita-js/client";
+
+export default function LivePreview({
+  cmsOrigin,
+  token,
+  children,
+}: {
+  cmsOrigin: string;
+  token: string;
+  children: ReactNode;
+}) {
+  const [content, setContent] = useState(children);
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let controller: AbortController | undefined;
+
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin !== cmsOrigin) return; // any site can send messages
+      clearTimeout(timer);
+      controller?.abort();
+      const { signal } = (controller = new AbortController());
+      timer = setTimeout(async () => {
+        try {
+          const response = await fetch("/preview", {
+            method: "QUERY", // in capitals: fetch() does not do that for you
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify(event.data),
+            signal,
+          });
+          setContent(await parseServerComponent(response));
+        } catch (error) {
+          // Keep showing the last version.
+          if (!signal.aborted) console.error(error);
+        }
+      }, 150);
+    };
+
+    window.addEventListener("message", onMessage);
+    // Now the CMS can send the first version.
+    window.parent.postMessage("preview-ready", cmsOrigin);
+    return () => {
+      window.removeEventListener("message", onMessage);
+      clearTimeout(timer);
+      controller?.abort();
+    };
+  }, [cmsOrigin, token]);
+
+  return content;
+}
+```
+
+<ForBase base="hono">
+
+```tsx
+// src/server.tsx
+import { renderServerComponentResponse } from "trita-js/server/hono";
+
+app.query("/preview", async (c) => {
+  if (!(await isPreviewToken(c.req.header("Authorization"))))
+    return c.text("Unauthorized", 401);
+  // Refuses what is not an article.
+  const article = parseArticle(await c.req.json());
+  return renderServerComponentResponse(c, <Article article={article} />);
+});
+```
+
+</ForBase>
+<ForBase base="fetch">
+
+```tsx
+// src/server.tsx
+import { renderServerComponentResponse } from "trita-js/server/fetch";
+
+if (pathname === "/preview" && request.method === "QUERY") {
+  if (!(await isPreviewToken(request.headers.get("Authorization"))))
+    return new Response("Unauthorized", { status: 401 });
+  // Refuses what is not an article.
+  const article = parseArticle(await request.json());
+  return renderServerComponentResponse(request, <Article article={article} />);
+}
+```
+
+</ForBase>
+
+`QUERY` is a request that only reads, like GET, but with a body. That suits an article that is not saved yet.
+
+- **Protect the route.** Without a check, anyone can have your server render anything. A session cookie is often not enough:
+  with `SameSite=Lax` the browser does not send it in an iframe on another site. Hence the token.
+- **Allow the CMS to show your page** with `frame-ancestors` in your [policy](/content-security-policy).
+- **A CMS often sends only the id of a related item.** `Article` runs on the server, so it can fetch the rest.
+
+## Good to know
+
+- **Use another address than that of a page.** The browser would otherwise show the raw response when someone goes back.
+- **The response comes in one piece**, also with `<Suspense>` in it. An error in it gives an error status.
+- **`getRequestUrl()` gives the address of this request**, not that of the page.
+- **Cache headers work as on a page.** See [Caching pages](/caching-pages).

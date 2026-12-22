@@ -1,0 +1,155 @@
+export const title = "Fetching data";
+export const description = "Fetch data in the component that shows it, and let slow parts arrive later with Suspense.";
+
+# Fetching data
+
+A server component can be `async`. It fetches its own data, and renders when that is there:
+
+```tsx
+async function Comments({ articleId }: { articleId: string }) {
+  const comments = await getComments(articleId);
+  return (
+    <ul>
+      {comments.map((comment) => (
+        <li key={comment.id}>{comment.text}</li>
+      ))}
+    </ul>
+  );
+}
+
+export default async function ArticlePage({ slug }: { slug: string }) {
+  const article = await getArticle(slug);
+  return (
+    <Document title={article.title}>
+      <h1>{article.title}</h1>
+      <Comments articleId={article.id} />
+    </Document>
+  );
+}
+```
+
+`getArticle()` and `getComments()` are your own functions: a `fetch()`, a query, a file.
+
+## Do not wait twice
+
+Components next to each other fetch at the same time. A component inside another starts after it: `Comments` above waits
+for the article. If two calls do not need each other, start them together:
+
+```tsx
+const [article, related] = await Promise.all([
+  getArticle(slug),
+  getRelatedArticles(slug),
+]);
+```
+
+## Show slow parts later
+
+Without `<Suspense>`, the visitor waits for the slowest part. Put it around what may come later, with something to show in
+the meantime:
+
+```tsx
+import { Suspense } from "react";
+
+export default async function ArticlePage({ slug }: { slug: string }) {
+  const article = await getArticle(slug);
+  return (
+    <Document title={article.title}>
+      <h1>{article.title}</h1>
+      <Suspense fallback={<p>Loading comments…</p>}>
+        <Comments articleId={article.id} />
+      </Suspense>
+    </Document>
+  );
+}
+```
+
+Everything outside `<Suspense>` goes out first. The comments follow in the same response as soon as they are there, and
+take the place of the fallback. That needs no extra request.
+
+A page streams, unless its headers depend on all of it:
+
+- **A page with a [Content Security Policy](/content-security-policy)** is sent when it is complete.
+- **A page that a shared cache may keep** is too: only then is it known [how long](/caching-pages).
+
+`<Suspense>` does no harm there. The visitor gets the page at once, without the fallback.
+
+## What belongs outside Suspense
+
+The status and the headers go out with the first part. After that they cannot change. So fetch outside `<Suspense>` what
+decides about them:
+
+- `notFound()` and `redirect()`;
+- a request header or a cookie that you read with `getRequestHeader()` or `getRequestCookie()`.
+
+Does a part that streams call `redirect()` after all? Then the browser goes to the new address, but the status was
+200. With `notFound()`, the page tells search engines not to index it.
+
+## Ask once per request
+
+Do several components need the same data? Put `memoizePerRequest()` around the function:
+
+```ts
+// src/user.ts
+import { getRequestCookie, memoizePerRequest } from "trita-js/server";
+
+export const getCurrentUser = memoizePerRequest(async () => {
+  const sessionId = getRequestCookie("session");
+  return sessionId ? findUserBySession(sessionId) : undefined;
+});
+```
+
+The header, the menu and the page can now all call `getCurrentUser()`. It runs once, and you do not have to pass the user
+through every component. Arguments count: another argument is another call.
+
+React's own `cache()` works too, but only while a page renders: in a handler or a server function it remembers nothing.
+
+The next request starts empty. To keep data between requests, use [`cacheResult()`](/caching-data).
+
+## Keep code on the server
+
+The code of a server component does not go to the browser. But a client component can import the same function by accident,
+with the password in it. Install a small package that prevents that:
+
+```bash
+npm install server-only
+```
+
+Import it in the file that must stay on the server:
+
+```ts
+// src/orders.ts
+import "server-only";
+
+export async function getOrders(): Promise<{ id: string }[]> {
+  const response = await fetch(`${process.env.API_URL}/orders`, {
+    headers: { Authorization: `Bearer ${process.env.API_TOKEN}` },
+  });
+  if (!response.ok) throw new Error(`Orders: ${response.status}`);
+  return response.json();
+}
+```
+
+The build now fails if this file would end up in the browser. A file that imports `trita-js/server` does not need it: that
+import does the same.
+
+## When fetching fails
+
+An error outside `<Suspense>` gives your error page, with status 500. An error inside it only affects that part. See
+[Errors and 404](/errors).
+
+A visitor who leaves stops the render, but not your `fetch()`. Give a call that can hang a limit of its own:
+
+```ts
+const response = await fetch(url, { signal: AbortSignal.timeout(5000) });
+```
+
+## Good to know
+
+**A variable outside a function is shared by all visitors.** The server handles many requests with the same modules. Never
+put something of one visitor there:
+
+```ts
+let currentUser: User; // wrong: the next visitor sees this one
+```
+
+Use `memoizePerRequest()`, or pass it as a prop.

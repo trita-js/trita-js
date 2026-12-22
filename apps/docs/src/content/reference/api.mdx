@@ -1,0 +1,828 @@
+export const title = "API";
+export const description = "Every function of Trita.js, per import: the signature, what it does and an example.";
+
+# API
+
+| Import | For |
+|---|---|
+| `trita-js/server` | server code: data, caching, redirects, errors, the policy |
+| <ForBase base="hono">`trita-js/server/hono`</ForBase><ForBase base="fetch">`trita-js/server/fetch`</ForBase> | <ForBase base="hono">the connection to Hono</ForBase><ForBase base="fetch">the parts for your fetch handler</ForBase> |
+| `trita-js/client` | client components |
+| `trita-js/url` | `getRequestUrl()`, for server components and client components |
+| `trita-js/vite` | the Vite plugin |
+
+Importing `trita-js/server` or anything below it in client code makes the build fail.
+
+<ForBase base="hono">
+
+## trita-js/server/hono
+
+### requestScope()
+
+```ts
+requestScope(): MiddlewareHandler
+```
+
+Keeps what belongs to one request together. Almost everything else needs it, so add it before your routes:
+
+```ts
+app.use(requestScope());
+```
+
+### renderHtmlResponse()
+
+```ts
+renderHtmlResponse(
+  contextOrRequest: Context | Request,
+  element: ReactElement,
+  status?: number,
+): Promise<Response>
+```
+
+A page as an HTML response. It throws what a component outside `<Suspense>` throws, for [`errorHandler()`](#errorhandler).
+
+```tsx
+app.get("/", (c) => renderHtmlResponse(c, <HomePage />));
+```
+
+| You pass | In the response |
+|---|---|
+| `c` | the headers that you set on `c`, and the status of `c.status()` if you give none |
+| `c.req.raw` | nothing of `c`: only the status that you give, or 200. For an error page |
+
+### renderServerComponentResponse()
+
+```ts
+renderServerComponentResponse(
+  c: Context,
+  element: ReactElement,
+  status?: number,
+): Promise<Response>
+```
+
+A server component without a page around it, for [`parseServerComponent()`](#parseservercomponent). It is complete when
+it is sent. See [Fetching server components separately](/fetching-server-components).
+
+### notFoundHandler()
+
+```ts
+notFoundHandler(page: (c: Context) => ReactElement): NotFoundHandler
+```
+
+Your 404 page, for an address without a route.
+
+```tsx
+app.notFound(notFoundHandler((c) => <NotFoundPage path={c.req.path} />));
+```
+
+### errorHandler()
+
+```ts
+errorHandler(pages: {
+  notFound: (c: Context) => ReactElement;
+  error: (error: Error, c: Context) => ReactElement;
+}): ErrorHandler
+```
+
+For `app.onError()`. It turns what was thrown into a response:
+
+| Thrown | Response |
+|---|---|
+| `notFound()` | your `notFound` page, 404 |
+| `redirect()`, `ResponseSignal` | that response, with the headers on `c` that it does not have itself |
+| `HTTPException` of Hono | its own response |
+| anything else | your `error` page, 500; the error goes to the [error reporter](#seterrorreporter) |
+
+A page of your own for one kind of error? Pass `c.req.raw` to `renderHtmlResponse()`, and not `c`. The headers on `c` were for
+the page that failed, and could let a cache keep the error.
+
+```tsx
+// src/server.tsx
+import { errorHandler, renderHtmlResponse } from "trita-js/server/hono";
+import ErrorPage from "./ErrorPage";
+import MaintenancePage from "./MaintenancePage";
+import NotFoundPage from "./NotFoundPage";
+import { MaintenanceError } from "./maintenance";
+
+const handleOtherErrors = errorHandler({
+  notFound: () => <NotFoundPage />,
+  error: () => <ErrorPage />,
+});
+
+app.onError((error, c) => {
+  if (error instanceof MaintenanceError)
+    return renderHtmlResponse(c.req.raw, <MaintenancePage />, 503);
+  return handleOtherErrors(error, c);
+});
+```
+
+### serverFunctions()
+
+```ts
+serverFunctions(options: {
+  path: string;
+  encryptionKey?: string;
+}): MiddlewareHandler
+```
+
+The address on which the browser calls server functions. After `requestScope()`.
+
+```ts
+app.use(serverFunctions({ path: "/_functions" }));
+```
+
+`encryptionKey` is for a server function that you write inside a component: what it uses from that component goes through
+the browser, encrypted. By default the key is made in the build. Pass one, 32 bytes as base64, if your servers do not run
+the same build.
+
+### runServerFunctionFromForm()
+
+```ts
+runServerFunctionFromForm(): MiddlewareHandler
+```
+
+Runs the server function of a form that was sent without JavaScript. After that your route renders the page. A `redirect()`
+in the function becomes a 303. A POST that is not such a form gets a 400. Put `csrf()` of Hono in front of it. See
+[Forms](/forms#without-javascript).
+
+### httpCacheHeaders()
+
+```ts
+httpCacheHeaders(options?: {
+  setCacheHeaders?: SetCacheHeaders;
+}): MiddlewareHandler
+```
+
+Sets `Cache-Control` and `Vary` from what the data on the page reported, for GET and HEAD. After `requestScope()`. See
+[Caching pages](/caching-pages) and [`SetCacheHeaders`](#setcacheheaders).
+
+### csp()
+
+```ts
+csp(options: {
+  policy: Csp;
+  setCspHeaders?: SetCspHeaders;
+}): MiddlewareHandler
+```
+
+A Content Security Policy on every HTML response after it. After `requestScope()`. See
+[Content Security Policy](/content-security-policy).
+
+</ForBase>
+<ForBase base="fetch">
+
+## trita-js/server/fetch
+
+### FetchServerApp
+
+```ts
+interface FetchServerApp {
+  fetch: (request: Request) => Response | Promise<Response>;
+}
+```
+
+The type of what your `appModule` exports as its default.
+
+### runInRequestScope()
+
+```ts
+runInRequestScope<Result>(
+  request: Request | undefined,
+  work: () => Result,
+): Result
+```
+
+Keeps what belongs to one request together. Almost everything else needs it, so put it around all your work for a
+request. Pass `undefined` for work without a request, such as a script: `memoizePerRequest()` then works, and
+`getRequestUrl()` does not.
+
+```ts
+return runInRequestScope(request, () => route(request));
+```
+
+### renderHtmlResponse()
+
+```ts
+renderHtmlResponse(
+  request: Request,
+  element: ReactElement,
+  init?: ResponseInit,
+): Promise<Response>
+```
+
+A page as an HTML response. `init` is that of `new Response()`: `status` and `headers`. It throws what a component outside
+`<Suspense>` throws, for [`responseForThrownValue()`](#responseforthrownvalue).
+
+```tsx
+return renderHtmlResponse(request, <HomePage />, {
+  headers: { "Cache-Control": "no-cache" },
+});
+```
+
+### renderServerComponentResponse()
+
+```ts
+renderServerComponentResponse(
+  request: Request,
+  element: ReactElement,
+  init?: ResponseInit,
+): Promise<Response>
+```
+
+A server component without a page around it, for [`parseServerComponent()`](#parseservercomponent). It is complete when
+it is sent. See [Fetching server components separately](/fetching-server-components).
+
+### responseForThrownValue()
+
+```ts
+responseForThrownValue(
+  error: unknown,
+  request: Request,
+  errorPages: {
+    notFound: (request: Request) => ReactElement;
+    error: (error: Error, request: Request) => ReactElement;
+  },
+): Promise<Response>
+```
+
+Turns what your handler threw into a response. Call it in a `catch`, inside `runInRequestScope()`:
+
+| Thrown | Response |
+|---|---|
+| `notFound()` | your `notFound` page, 404 |
+| `redirect()`, `ResponseSignal` | that response |
+| anything else | your `error` page, 500; the error goes to the [error reporter](#seterrorreporter) |
+
+### serverFunctionsEndpoint()
+
+```ts
+serverFunctionsEndpoint(options: {
+  path: string;
+  encryptionKey?: string;
+}): {
+  path: string;
+  respondIfServerFunctionRequest(
+    request: Request,
+  ): Promise<Response | undefined>;
+}
+```
+
+The address on which the browser calls server functions. Create it once, at startup. Call
+`respondIfServerFunctionRequest()` in every request, before your routes: it also tells the page the address. It gives
+`undefined` if the request is for something else.
+
+```ts
+const serverFunctions = serverFunctionsEndpoint({ path: "/_functions" });
+```
+
+`encryptionKey` is for a server function that you write inside a component: what it uses from that component goes through
+the browser, encrypted. By default the key is made in the build. Pass one, 32 bytes as base64, if your servers do not run
+the same build.
+
+### runServerFunctionFromForm()
+
+```ts
+runServerFunctionFromForm(formData: FormData): Promise<Response | undefined>
+```
+
+Runs the server function of a form that was sent without JavaScript. If it gives a response, send that: a 303 for
+`redirect()`, or a 400 if there is no server function in the form. Otherwise, render the page. Check
+[`isSameOriginRequest()`](#issameoriginrequest) first. See [Forms](/forms#without-javascript).
+
+### isSameOriginRequest()
+
+```ts
+isSameOriginRequest(request: Request): boolean
+```
+
+Whether the request comes from a page on your own site. It compares `Origin` with the address of the request. Without an
+`Origin`, it looks at `Sec-Fetch-Site`.
+
+### withHttpCacheHeaders()
+
+```ts
+withHttpCacheHeaders<Details extends unknown[]>(
+  handle: (
+    request: Request,
+    ...details: Details
+  ) => Response | Promise<Response>,
+  options?: { setCacheHeaders?: SetCacheHeaders },
+): (request: Request, ...details: Details) => Promise<Response>
+```
+
+Sets `Cache-Control` and `Vary` from what the data on the page reported, for GET and HEAD. The new function passes any
+other arguments on. See [Caching pages](/caching-pages) and [`SetCacheHeaders`](#setcacheheaders).
+
+### withCsp()
+
+```ts
+withCsp<Details extends unknown[]>(
+  handle: (
+    request: Request,
+    ...details: Details
+  ) => Response | Promise<Response>,
+  options: { policy: Csp; setCspHeaders?: SetCspHeaders },
+): (request: Request, ...details: Details) => Promise<Response>
+```
+
+A Content Security Policy on the HTML responses of a handler. See [Content Security Policy](/content-security-policy).
+
+</ForBase>
+
+## Redirects and errors
+
+From `trita-js/server`.
+
+### redirect()
+
+```ts
+redirect(
+  location: string,
+  status?: 301 | 302 | 303 | 307 | 308,
+  options?: { headers?: HeadersInit },
+): never
+```
+
+Stops, and sends the visitor to another address. The default status is 303. In a component, a handler or a server function.
+In a server function the status is ignored: the browser always does a GET.
+
+```ts
+redirect("/new-address", 308, {
+  headers: { "Cache-Control": "public, max-age=3600" },
+});
+```
+
+For a cookie in a server function there is [`setResponseCookie()`](#setresponsecookie).
+
+### notFound()
+
+```ts
+notFound(): never
+```
+
+Stops, and shows your 404 page.
+
+### ResponseSignal
+
+```ts
+new ResponseSignal(response: Response)
+```
+
+Throw it to stop with a response of your own. `redirect()` does that too. `notFound()` throws a `NotFoundSignal`. You only need
+these classes to recognize them in a `catch`:
+
+```ts
+if (error instanceof ResponseSignal || error instanceof NotFoundSignal)
+  throw error;
+```
+
+### setErrorReporter()
+
+```ts
+setErrorReporter(
+  reporter:
+    | ((
+        error: unknown,
+        details: { request: Request; didRequestFail: boolean },
+      ) => void | Promise<void>)
+    | undefined,
+): void
+```
+
+Where errors on the server go, instead of to `console.error()`. Call it once, at startup. See
+[Errors and 404](/errors#send-errors-to-your-logging).
+
+### getServerFunctionResult()
+
+```ts
+getServerFunctionResult(serverFunction): { result } | undefined
+```
+
+What this function returned for the form that was just sent without JavaScript, or `undefined` if it did not run. For
+example to choose the status. Without an argument, it is about whichever function ran.
+
+## Data
+
+From `trita-js/server`.
+
+### memoizePerRequest()
+
+```ts
+memoizePerRequest<Arguments extends unknown[], Result>(
+  load: (...args: Arguments) => Result | Promise<Result>,
+): (...args: Arguments) => Promise<Result>
+```
+
+Remembers the result for the rest of the request, for each combination of arguments. Two plain objects with the same
+content are the same argument. An error is remembered too. After a server function it starts empty again, so that a page
+after a form shows the new data.
+
+### getRequestHeader()
+
+```ts
+getRequestHeader(
+  name: string,
+  options?: { reportVary?: boolean },
+): string | null
+```
+
+A header of the request. Its name goes into `Vary`, unless you pass `reportVary: false`. For a cookie there is
+`getRequestCookie()`. Throws inside `cacheResult()`.
+
+### getRequestCookie()
+
+```ts
+getRequestCookie(
+  name: string,
+  options?: { reportVary?: boolean },
+): string | null
+```
+
+The value of a cookie. Reports `Vary: Cookie`. After `setResponseCookie()` it is the new value. Throws inside
+`cacheResult()`.
+
+### setResponseCookie()
+
+```ts
+setResponseCookie(
+  name: string,
+  value: string,
+  options?: {
+    path?: string; // default "/"
+    domain?: string;
+    maxAgeSeconds?: number;
+    expires?: Date;
+    httpOnly?: boolean;
+    secure?: boolean;
+    sameSite?: "Strict" | "Lax" | "None";
+    partitioned?: boolean;
+  },
+): void
+```
+
+Sets a cookie from a server function, and throws anywhere else. It also goes along with `redirect()` or a `ResponseSignal`,
+but not with an error or `notFound()`. `maxAgeSeconds: 0` removes the cookie. The value is percent-encoded, and
+`getRequestCookie()` decodes it. See [Set a cookie](/forms#set-a-cookie).
+
+### addVaryHeaders()
+
+```ts
+addVaryHeaders(names: readonly string[]): void
+```
+
+Adds names of request headers to `Vary`. Only needed when something else read them, such as a package:
+`getRequestHeader()` and `getRequestCookie()` do it by themselves. Throws inside `cacheResult()`.
+
+```ts
+addVaryHeaders(["accept-language"]);
+```
+
+## Caching
+
+From `trita-js/server`.
+
+### createCache()
+
+```ts
+createCache(options?: {
+  store?: CacheStore;
+  version?: string;
+  readWriteTimeoutMilliseconds?: number;
+  invalidateTagsTimeoutMilliseconds?: number;
+}): { cacheResult, invalidateTags }
+```
+
+| Option | Default | |
+|---|---|---|
+| `store` | `createMemoryStore()` | where the data is kept |
+| `version` | the id of the build | the start of every key: another version does not see the data |
+| `readWriteTimeoutMilliseconds` | 500 | for reading and writing data: after this time, a request goes on without the store |
+| `invalidateTagsTimeoutMilliseconds` | 5000 | after this time, `invalidateTags()` throws |
+
+### cacheResult()
+
+```ts
+cacheResult<Arguments extends unknown[], Result>(
+  load: (...args: Arguments) => Result | Promise<Result>,
+  options: {
+    keyPrefix: string;
+    tags?: readonly string[] | ((...args: Arguments) => readonly string[]);
+  },
+): (...args: Arguments) => Promise<Result>
+```
+
+Keeps the result of `load` between requests, at most 365 days. `tags` are those that you know in advance. Throws inside
+another `cacheResult()`. See [Caching data](/caching-data).
+
+### invalidateTags()
+
+```ts
+invalidateTags(tags: readonly string[]): Promise<void>
+```
+
+Data with one of these tags is no longer used. Throws if the store cannot be reached, so that a webhook can try again.
+
+### limitCacheLifetime()
+
+```ts
+limitCacheLifetime(lifetime: {
+  maxAgeSeconds: number;
+  staleWhileRevalidateSeconds?: number;
+}): void
+```
+
+How long the data may be kept. Of several calls, the shortest counts. `0` is not at all, and `Infinity` until you
+call `invalidateTags()`. `staleWhileRevalidateSeconds` only counts for pages: it becomes `stale-while-revalidate` in `Cache-Control`, if
+all data on the page has one.
+
+### addCacheTags()
+
+```ts
+addCacheTags(tags: readonly string[]): void
+```
+
+The names by which you can invalidate the data. The page gets them too, in the report for `setCacheHeaders`.
+
+### reportCachePrivate()
+
+```ts
+reportCachePrivate(): void
+```
+
+The page is personal: no shared cache may keep it. The browser may, and asks again every time.
+
+### reportCacheNoStore()
+
+```ts
+reportCacheNoStore(): void
+```
+
+Nothing may keep the page, not even the browser. Wins over `reportCachePrivate()`.
+
+### SetCacheHeaders
+
+```ts
+type SetCacheHeaders = (
+  report: CacheReportSnapshot,
+  response: ResponseWithoutBody,
+) => void | Promise<void>
+```
+
+A function that sets the cache headers instead of Trita.js. Pass it to
+<ForBase base="hono">[`httpCacheHeaders()`](#httpcacheheaders)</ForBase><ForBase base="fetch">[`withHttpCacheHeaders()`](#withhttpcacheheaders)</ForBase>.
+The report has:
+
+| Field | |
+|---|---|
+| `isCacheable` | whether a shared cache may keep this response |
+| `isPrivate`, `isNoStore` | whether `reportCachePrivate()` or `reportCacheNoStore()` was called |
+| `maxAgeSeconds` | the shortest lifetime, or `undefined` if nothing reported one |
+| `staleWhileRevalidateSeconds` | the shortest, or 0 |
+| `tags` | all tags |
+| `vary` | the names of the headers that were read, in lowercase |
+| `isComplete` | `false` if the page streams, and parts can still report something |
+
+`isCacheable` is only `true` for a response without `Set-Cookie` and with one of these statuses: 200, 203, 204, 300, 301, 308,
+404, 405, 410, 414 or 501.
+
+### setDefaultCacheHeaders()
+
+```ts
+setDefaultCacheHeaders(
+  report: CacheReportSnapshot,
+  response: ResponseWithoutBody,
+): void
+```
+
+What Trita.js does without a `setCacheHeaders` of your own. It sets `Cache-Control`, unless the response already has one, and
+adds the names that are missing to `Vary`. Call it in your own function, to only add something.
+
+```ts
+const setCacheHeaders: SetCacheHeaders = (report, response) => {
+  setDefaultCacheHeaders(report, response);
+  response.headers.set("Cache-Tag", report.tags.join(","));
+};
+```
+
+### getCacheReport()
+
+```ts
+getCacheReport(): CacheReportSnapshot | undefined
+```
+
+The report so far. Before the page renders it is empty.
+
+### cacheControlFromReport()
+
+```ts
+cacheControlFromReport(report: CacheReportSnapshot): CacheControlDirectives
+```
+
+The `Cache-Control` that Trita.js would choose, as an object.
+
+### formatCacheControl() and parseCacheControl()
+
+```ts
+formatCacheControl(directives: CacheControlDirectives): string
+parseCacheControl(
+  headerValue: string | null | undefined,
+): CacheControlDirectives
+```
+
+From an object to a header and back. `true` stands for a directive without a value.
+
+```ts
+formatCacheControl({ public: true, "s-maxage": 60 }); // "public, s-maxage=60"
+```
+
+### createMemoryStore()
+
+```ts
+createMemoryStore(options?: { maxItems?: number }): CacheStore
+```
+
+A store in the memory of the server, for 1000 items by default. The one that has gone unused the longest goes first.
+
+### CacheStore
+
+```ts
+interface CacheStore {
+  get(key: string): Promise<Uint8Array | undefined>;
+  set(key: string, item: Uint8Array, maxAgeSeconds: number): Promise<void>;
+  getTime(): Promise<number>;
+  getTagInvalidationTimes(tags: string[]): Promise<(number | undefined)[]>;
+  setTagInvalidationTime(
+    tags: string[],
+    time: number,
+    maxAgeSeconds: number,
+  ): Promise<void>;
+}
+```
+
+What a store of your own has to do. See [A shared cache store](/shared-cache-store) for the rules.
+
+## Content Security Policy
+
+From `trita-js/server`. A policy (`Csp`) is an object with the sources for each directive. A directive without sources gets `[]`.
+
+### addCspHashOfText()
+
+```ts
+addCspHashOfText(directive: "script-src" | "style-src", text: string): void
+```
+
+Allows an inline `<script>` or `<style>` with exactly this text on this page. Not for a `<style>` with `precedence`: React can
+merge those.
+
+### addCspSrc()
+
+```ts
+addCspSrc(directive: CspDirectiveForSrc, url: string): void
+```
+
+Allows this address on this page, or everything below it if it ends in `/`. For the directives about what a page loads,
+such as `img-src` and `frame-src`, and for `form-action`.
+
+### cspHashOfText()
+
+```ts
+cspHashOfText(text: string): string
+```
+
+The hash as a source, for fixed text that you put in the policy yourself.
+
+### extendCsp()
+
+```ts
+extendCsp(policy: Csp, sources: Csp): Csp
+```
+
+The policy with sources added. It never becomes stricter by that.
+
+```ts
+extendCsp(
+  { "default-src": ["'self'"] },
+  { "img-src": ["https://cdn.example.com"] },
+);
+// {
+//   "default-src": ["'self'"],
+//   "img-src": ["'self'", "https://cdn.example.com"],
+// }
+```
+
+### formatCsp() and parseCsp()
+
+```ts
+formatCsp(policy: Csp): string
+parseCsp(headerValue: string | null | undefined): Csp
+```
+
+From an object to a header and back.
+
+### SetCspHeaders
+
+```ts
+type SetCspHeaders = (
+  report: { policy: Csp; sources: Csp },
+  response: ResponseWithoutBody,
+) => void | Promise<void>
+```
+
+A function that sets the policy instead of Trita.js. `policy` is yours, and `sources` is what this page adds. Pass it to
+<ForBase base="hono">[`csp()`](#csp)</ForBase><ForBase base="fetch">[`withCsp()`](#withcsp)</ForBase>.
+
+### setDefaultCspHeaders()
+
+```ts
+setDefaultCspHeaders(
+  report: { policy: Csp; sources: Csp },
+  response: ResponseWithoutBody,
+): void
+```
+
+What Trita.js does without a `setCspHeaders` of your own. It sets `Content-Security-Policy`. If the response already has
+one, its directives stay, and the missing ones are added. Call it in your own function, to only add something.
+
+## Other
+
+### buildId
+
+```ts
+buildId: string
+```
+
+From `trita-js/server`. The id of this build: the value of `TRITA_BUILD_ID` during the build, or otherwise a new one every
+time. In development it is `"dev"`.
+
+## trita-js/url
+
+### getRequestUrl()
+
+```ts
+getRequestUrl(): URL
+```
+
+The URL that the page was requested with, in server components and client components. In the browser it does not follow
+later changes: [`useUrl()`](#useurl) does. A new object on every call. On the server it throws inside `cacheResult()`. See
+[Reading the URL](/reading-the-url).
+
+## trita-js/client
+
+### useUrl()
+
+```ts
+useUrl(): URL
+```
+
+The URL of the page, which follows every change in the browser. Only in client components. Do not change the object. See
+[Reading the URL](/reading-the-url).
+
+### parseServerComponent()
+
+```ts
+parseServerComponent(response: Response): Promise<ReactNode>
+```
+
+Reads a response of `renderServerComponentResponse()`. Only in the browser.
+
+```tsx
+const results = await parseServerComponent(
+  await fetch("/search/results?q=react"),
+);
+```
+
+### ServerComponentError
+
+What `parseServerComponent()` throws if there is no server component in the response, or one of another build. Fields: `url`,
+`status` and `isFromOtherBuild`.
+
+### ServerFunctionError
+
+What a call to a server function throws if it fails. Fields:
+
+- `status`: that of the response, or `0` if there was none;
+- `isFromOtherBuild`: the page is of an older version than the server;
+- `serverFunctionId`: which function it was, for your logging.
+
+## trita-js/vite
+
+### trita()
+
+```ts
+trita(options: {
+  appModule: string;
+  productionServerModule: string;
+}): PluginOption[]
+```
+
+| Option | |
+|---|---|
+| `appModule` | the file that exports your app as its default |
+| `productionServerModule` | the file that starts the server, and becomes `dist/rsc/server.js` |
+
+```ts
+trita({
+  appModule: "src/server.tsx",
+  productionServerModule: "src/production-server.ts",
+});
+```

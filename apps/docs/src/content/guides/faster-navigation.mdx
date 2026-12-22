@@ -1,0 +1,128 @@
+export const title = "Faster navigation";
+export const description = "Load the next page before the click, and let pages flow into each other, with what the browser already has.";
+
+# Faster navigation
+
+Every link loads a real page. The browser can load that page before the click, and make the change smooth. Both take a
+few lines in your document, and no JavaScript.
+
+## Load the next page in advance
+
+With speculation rules, the browser loads and renders a page as soon as someone holds the pointer over its link. The click
+then shows it right away.
+
+```tsx
+// src/SpeculationRules.tsx
+import { addCspHashOfText } from "trita-js/server";
+
+const RULES = JSON.stringify({
+  prerender: [{ where: { href_matches: "/*" }, eagerness: "moderate" }],
+});
+
+export default function SpeculationRules() {
+  // Only matters with a Content Security Policy.
+  addCspHashOfText("script-src", RULES);
+  return (
+    <script
+      type="speculationrules"
+      dangerouslySetInnerHTML={{ __html: RULES }}
+    />
+  );
+}
+```
+
+Render `<SpeculationRules />` in the `<head>` of your document. A browser that does not know the rules ignores them.
+
+**The page really runs**, also if nobody clicks. So:
+
+- **a GET must not change anything.** Leave out links that do, such as `/logout`:
+
+  ```ts
+  where: { and: [{ href_matches: "/*" }, { not: { href_matches: "/logout" } }] }
+  ```
+
+- **count visits only when the page is shown:**
+
+  ```ts
+  if ("prerendering" in document && document.prerendering) {
+    document.addEventListener("prerenderingchange", countVisit, { once: true });
+  } else {
+    countVisit();
+  }
+  ```
+
+- **your server gets more requests.** With `"conservative"`, the page only loads when someone presses the link. With `prefetch`
+  instead of `prerender`, the browser fetches the HTML but does not run it.
+
+## Fade between pages
+
+Put this in the `<head>`, and the browser fades from one page to the next:
+
+```tsx
+// src/ViewTransitions.tsx
+import { addCspHashOfText } from "trita-js/server";
+
+const STYLE = `
+  @view-transition { navigation: auto; }
+  @media (prefers-reduced-motion: reduce) {
+    @view-transition { navigation: none; }
+  }
+`;
+
+export default function ViewTransitions() {
+  addCspHashOfText("style-src", STYLE);
+  return <style dangerouslySetInnerHTML={{ __html: STYLE }} />;
+}
+```
+
+Both pages need it, and both have to be on your site. It is in the page itself, and not in a stylesheet, so that it is
+there when the browser decides.
+
+Give an element the same name on both pages, and it moves to its new place:
+
+```css
+.article-image {
+  view-transition-name: article-image;
+}
+```
+
+A name may occur only once on a page. In a list, make it per item:
+
+```tsx
+<img
+  src={article.image}
+  alt=""
+  style={{ viewTransitionName: `article-${article.id}` }}
+/>
+```
+
+If the new page shows up before its content is there, let the browser wait for an element:
+
+```tsx
+<link rel="expect" href="#content" blocking="render" />
+```
+
+The page then appears once the element with `id="content"` is there.
+
+## Load an important file early
+
+The browser only finds a font or a large image when it reads the CSS or gets to that place in the page. Tell it sooner:
+
+```tsx
+import { preload } from "react-dom";
+import font from "./inter.woff2";
+
+export default function Document({ children }: { children: ReactNode }) {
+  preload(font, { as: "font", type: "font/woff2", crossOrigin: "anonymous" });
+  // …
+}
+```
+
+For the main image, `<img fetchPriority="high" />` is enough. The code of your client components needs nothing: Trita.js
+already tells the browser which files the page uses.
+
+## Back and forward
+
+The browser keeps recent pages in memory, so that back shows them at once. A page with `no-store` is often left out. For
+a page that is personal but not secret, call [`reportCachePrivate()`](/caching-pages#personal-pages) instead of leaving it
+at the default.

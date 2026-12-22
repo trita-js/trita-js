@@ -1,0 +1,208 @@
+export const title = "Caching pages";
+export const description = "Give a page the cache headers that fit its data, for a CDN or another shared cache in front of your app.";
+
+# Caching pages
+
+A shared cache in front of your app, such as a CDN, can answer most visitors without your server. It needs to know how long
+it may keep a page. Trita.js works that out from the data on the page.
+
+<ForBase base="hono">
+
+Add `httpCacheHeaders()` to the routes of your pages, after `requestScope()`:
+
+```tsx
+import {
+  httpCacheHeaders,
+  renderHtmlResponse,
+  requestScope,
+} from "trita-js/server/hono";
+
+app.use(requestScope());
+app.use(httpCacheHeaders());
+
+app.get("/articles/:slug", (c) => {
+  return renderHtmlResponse(c, <ArticlePage slug={c.req.param("slug")} />);
+});
+```
+
+</ForBase>
+<ForBase base="fetch">
+
+Put `withHttpCacheHeaders()` around the handler of your pages, inside `runInRequestScope()`:
+
+```tsx
+import {
+  renderHtmlResponse,
+  runInRequestScope,
+  withHttpCacheHeaders,
+} from "trita-js/server/fetch";
+
+const articlePage = withHttpCacheHeaders((request: Request, slug: string) =>
+  renderHtmlResponse(request, <ArticlePage slug={slug} />),
+);
+
+export default {
+  fetch(request: Request) {
+    return runInRequestScope(request, () => {
+      const { pathname } = new URL(request.url);
+      if (pathname.startsWith("/articles/"))
+        return articlePage(request, pathname.slice("/articles/".length));
+      return new Response("Not found", { status: 404 });
+    });
+  },
+};
+```
+
+</ForBase>
+
+If the article may be kept for an hour, the page gets:
+
+```http
+Cache-Control: public, max-age=0, s-maxage=3600
+```
+
+A shared cache keeps the page for an hour (`s-maxage`). The browser asks again every time (`max-age=0`), because you
+cannot remove a page from someone's browser.
+
+With more data on the page, the shortest lifetime counts. Data from [`cacheResult()`](/caching-data) reports its lifetime by
+itself, and on a hit the time that is left.
+
+## A page without cached data
+
+A page where nothing reports a lifetime gets `private, no-store`: Trita.js does not know whether it may be kept. Does it
+hardly ever change? Say so in the component:
+
+```tsx
+import { limitCacheLifetime } from "trita-js/server";
+
+export default function AboutPage() {
+  limitCacheLifetime({ maxAgeSeconds: 86_400 });
+  return <h1>About us</h1>;
+}
+```
+
+## Personal pages
+
+Call `reportCachePrivate()` before you show something about the visitor:
+
+```tsx
+import { reportCachePrivate } from "trita-js/server";
+
+export default async function AccountPage({ userId }: { userId: string }) {
+  reportCachePrivate();
+  const user = await getUser(userId);
+  return <h1>Hello {user.name}</h1>;
+}
+```
+
+| | Shared cache | Browser | `Cache-Control` |
+|---|---|---|---|
+| `reportCachePrivate()` | does not keep it | keeps it, and asks again every time | `private, no-cache` |
+| `reportCacheNoStore()` | does not keep it | does not keep it | `private, no-store` |
+
+Use `reportCacheNoStore()` for what must not come back with the back button, such as a one-time code.
+
+## Pages that depend on a header or cookie
+
+Does a page differ per language? Then a cache must keep a version for each. Read the header with `getRequestHeader()`, and
+Trita.js adds it to `Vary`:
+
+```tsx
+import { getRequestHeader } from "trita-js/server";
+
+// Gives Vary: Accept-Language.
+const isDutch = getRequestHeader("accept-language")?.startsWith("nl");
+```
+
+`getRequestCookie("theme")` does the same for a cookie. It gives `Vary: Cookie`, and that is the whole `Cookie` header: in
+practice a version per visitor. For a page that many people share, read the cookie in a client component instead.
+
+If you read a header in another way, report it with `addVaryHeaders(["accept-language"])`.
+
+## Purge by tag
+
+`invalidateTags()` is about the data in your app, not about the pages in the cache in front of it. Many of
+those caches can remove pages by tag. Send the tags of the data along, in the header that your cache reads:
+
+```ts
+// src/cache-headers.ts
+import { setDefaultCacheHeaders, type SetCacheHeaders } from "trita-js/server";
+
+export const setCacheHeaders: SetCacheHeaders = (report, response) => {
+  setDefaultCacheHeaders(report, response);
+  if (report.tags.length)
+    response.headers.set("Cache-Tag", report.tags.join(","));
+};
+```
+
+`setDefaultCacheHeaders()` sets `Cache-Control` and `Vary` as Trita.js does by itself. Pass your function on:
+
+<ForBase base="hono">
+
+```tsx
+// src/server.tsx
+import { httpCacheHeaders } from "trita-js/server/hono";
+import { setCacheHeaders } from "./cache-headers";
+
+app.use(httpCacheHeaders({ setCacheHeaders }));
+```
+
+</ForBase>
+<ForBase base="fetch">
+
+```tsx
+// src/server.tsx
+import {
+  renderHtmlResponse,
+  withHttpCacheHeaders,
+} from "trita-js/server/fetch";
+import { setCacheHeaders } from "./cache-headers";
+
+const articlePage = withHttpCacheHeaders(
+  (request: Request, slug: string) =>
+    renderHtmlResponse(request, <ArticlePage slug={slug} />),
+  { setCacheHeaders },
+);
+```
+
+</ForBase>
+
+After a change, first call `invalidateTags()` and then purge the cache in front. The other way around, a page with the old data
+can end up in it again.
+
+## Set the headers yourself
+
+A `Cache-Control` that you set in a handler stays as it is. `Vary` only gets the names that are missing.
+
+With your own `setCacheHeaders`, as above, only that function decides. `cacheControlFromReport()` gives an object with the
+names of the standard, so you can add to it:
+
+```ts
+// src/cache-headers.ts
+import {
+  cacheControlFromReport,
+  formatCacheControl,
+  setDefaultCacheHeaders,
+  type SetCacheHeaders,
+} from "trita-js/server";
+
+export const setCacheHeaders: SetCacheHeaders = (report, response) => {
+  response.headers.set(
+    "Cache-Control",
+    formatCacheControl({
+      ...cacheControlFromReport(report),
+      "stale-if-error": 86_400,
+    }),
+  );
+  setDefaultCacheHeaders(report, response); // keeps it, and adds Vary
+};
+```
+
+## Good to know
+
+- **A page that a shared cache may keep does not stream.** Its headers go out first, and they are only known when all data
+  is there. A page that is personal from the start does stream, unless it has a
+  [Content Security Policy](/content-security-policy).
+- **A response with `Set-Cookie`, a temporary redirect or an error page** (500) is never for a shared cache.
+- <ForBase base="hono">**A 404 page can be cached as well**, if its data reports a lifetime. Give that data a tag, so that you can remove the 404 when the page is added.</ForBase><ForBase base="fetch">**A 404 page only gets cache headers if you make it inside `withHttpCacheHeaders()`.** An error or `notFound()` that leaves the handler passes it by.</ForBase>
+- **In development, Trita.js warns** when your own headers allow more than the data does, or when `Vary` misses a header.

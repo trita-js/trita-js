@@ -1,0 +1,118 @@
+{
+  "name": "trita-js",
+  "version": "0.1.0",
+  "license": "MIT",
+  "type": "module",
+  "description": "Fullstack React on the platform: server components, one React tree per page, a cache with tags. On Hono or a plain fetch handler.",
+  "keywords": [
+    "react",
+    "react-server-components",
+    "rsc",
+    "framework",
+    "ssr",
+    "vite",
+    "hono"
+  ],
+  "homepage": "https://trita-js.dev",
+  "bugs": "https://github.com/trita-js/trita-js/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/trita-js/trita-js.git",
+    "directory": "packages/trita-js"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "exports": {
+    "./server": "./src/index.ts",
+    "./server/hono": "./src/adapters/hono/index.ts",
+    "./server/fetch": "./src/adapters/fetch/index.ts",
+    "./client": {
+      "react-server": "./src/client.server.ts",
+      "default": "./src/client/index.ts"
+    },
+    "./url": {
+      "react-server": "./src/url.server.ts",
+      "default": "./src/client/url.ts"
+    },
+    "./vite": "./src/vite.ts"
+  },
+  "files": [
+    "dist",
+    "CHANGELOG.md"
+  ],
+  "publishConfig": {
+    "exports": {
+      "./server": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./server/hono": {
+        "types": "./dist/adapters/hono/index.d.ts",
+        "default": "./dist/adapters/hono/index.js"
+      },
+      "./server/fetch": {
+        "types": "./dist/adapters/fetch/index.d.ts",
+        "default": "./dist/adapters/fetch/index.js"
+      },
+      "./client": {
+        "react-server": {
+          "types": "./dist/client.server.d.ts",
+          "default": "./dist/client.server.js"
+        },
+        "default": {
+          "types": "./dist/client/index.d.ts",
+          "default": "./dist/client/index.js"
+        }
+      },
+      "./url": {
+        "react-server": {
+          "types": "./dist/url.server.d.ts",
+          "default": "./dist/url.server.js"
+        },
+        "default": {
+          "types": "./dist/client/url.d.ts",
+          "default": "./dist/client/url.js"
+        }
+      },
+      "./vite": {
+        "types": "./dist/vite.d.ts",
+        "default": "./dist/vite.js"
+      }
+    }
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "prepack": "node scripts/require-pnpm.js && pnpm build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@vitejs/plugin-rsc": "catalog:",
+    "react-server-dom-webpack": "~19.3.1",
+    "srvx": "^1.0.11"
+  },
+  "peerDependencies": {
+    "hono": "^5.0.0",
+    "react": "~19.3.1",
+    "react-dom": "~19.3.1",
+    "vite": "^8.0.0"
+  },
+  "peerDependenciesMeta": {
+    "hono": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@hono/node-server": "^2.1.13",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "hono": "^5.0.5",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
+  }
+}

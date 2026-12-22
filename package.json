@@ -1,0 +1,16 @@
+{
+  "name": "trita-js-workspace",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "packageManager": "pnpm@12.30.1",
+  "scripts": {
+    "lint": "oxlint",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test"
+  },
+  "devDependencies": {
+    "oxlint": "^1.99.0",
+    "oxlint-tsgolint": "^7.1.2000"
+  }
+}

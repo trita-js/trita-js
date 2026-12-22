@@ -1,0 +1,26 @@
+export const title = "A route that returns a page";
+export const description = "The example on the start page.";
+
+```tsx
+import { renderHtmlResponse, requestScope } from "trita-js/server/hono";
+
+// A server component, that waits for its own data.
+async function ProductPage({ id }: { id: string }) {
+  const product = await getProduct(id);
+  return (
+    <Document>
+      <title>{product.name}</title>
+      <h1>{product.name}</h1>
+      <AddToCart productId={product.id} />
+    </Document>
+  );
+}
+
+const app = new Hono();
+app.use(requestScope());
+
+// An ordinary route, that returns a page as a Response.
+app.get("/products/:id", (c) =>
+  renderHtmlResponse(c, <ProductPage id={c.req.param("id")} />),
+);
+```

@@ -1,0 +1,135 @@
+import UrlColorPicker from "@/components/examples/UrlColorPicker";
+import UrlColorSwatch from "@/components/examples/UrlColorSwatch";
+
+export const title = "Reading the URL";
+export const description = "Read the URL of the request with getRequestUrl(), and follow its changes in the browser with useUrl().";
+
+# Reading the URL
+
+`getRequestUrl()` gives the URL that the page was requested with, as a `URL` object:
+
+```tsx
+// src/Navigation.tsx
+import { getRequestUrl } from "trita-js/url";
+
+export default function Navigation() {
+  const { pathname } = getRequestUrl();
+  return (
+    <nav>
+      <a
+        href="/articles"
+        aria-current={pathname === "/articles" ? "page" : undefined}
+      >
+        Articles
+      </a>
+    </nav>
+  );
+}
+```
+
+## The URL as state
+
+A filter, a tab or a page number belongs in the URL. Then a link shows the same thing to someone else, and back works.
+
+`useUrl()` gives the URL of now, and follows every change. It only works in client components. This component sets `?color=`:
+
+```tsx
+// src/ColorPicker.tsx
+"use client";
+
+import { useUrl } from "trita-js/client";
+
+export default function ColorPicker() {
+  const url = useUrl();
+  return ["red", "green", "blue"].map((color) => {
+    const next = new URL(url);
+    next.searchParams.set("color", color);
+    return (
+      <a
+        key={color}
+        href={next.href}
+        aria-current={
+          url.searchParams.get("color") === color ? "true" : undefined
+        }
+        onClick={(event) => {
+          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+            return; // a new tab or window
+          event.preventDefault();
+          history.pushState(null, "", next);
+        }}
+      >
+        {color}
+      </a>
+    );
+  });
+}
+```
+
+<UrlColorPicker />
+
+And another component reads it, without knowing the first:
+
+```tsx
+// src/ColorSwatch.tsx
+"use client";
+
+import { useUrl } from "trita-js/client";
+
+export default function ColorSwatch() {
+  const color = useUrl().searchParams.get("color") ?? "blue";
+  return <p>The color is {color}.</p>;
+}
+```
+
+<UrlColorSwatch />
+
+`history.pushState()` changes the URL without a request. These are real links, so without JavaScript they work too: the
+server then renders the page with the new color.
+
+Use `history.replaceState()` for what does not need a step back, such as every letter in a search field.
+
+**A server component does not render again** when the URL changes in the browser. If its data depends on the URL, load the
+page with a plain link, or [fetch the server component](/fetching-server-components).
+
+## A component for both
+
+`getRequestUrl()` works in client components too. So a component without `"use client"` that uses it fits in both server
+and client components:
+
+```tsx
+// src/NavigationLink.tsx
+import type { ReactNode } from "react";
+import { getRequestUrl } from "trita-js/url";
+
+export default function NavigationLink({
+  href,
+  children,
+}: {
+  href: string;
+  children: ReactNode;
+}) {
+  const isCurrent = getRequestUrl().pathname === href;
+  return (
+    <a href={href} aria-current={isCurrent ? "page" : undefined}>
+      {children}
+    </a>
+  );
+}
+```
+
+In a server component it sends no JavaScript to the browser. In a client component, such as a menu that opens and closes,
+it gives the same URL.
+
+Only a server component can be `async`. So a component for both cannot.
+
+**`getRequestUrl()` does not follow `history.pushState()`**: it stays the URL of the request. A component that shows a
+filter from the URL needs `useUrl()`.
+
+## Good to know
+
+- **Do not change the object of `useUrl()`.** You get the same one on the next render, with your change still in it. Make a
+  copy with `new URL(url)`, as above.
+- **The hash is not there on the server.** Browsers do not send `#comments` along.
+- **Anyone can put anything in a URL.** Check a value before you use it.
+- **`getRequestUrl()` does not work inside `cacheResult()`**: that result is shared between pages. Pass what you need as an
+  argument.

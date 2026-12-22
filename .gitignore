@@ -1,0 +1,6 @@
+node_modules
+dist
+.pnpm-store
+.env.local
+# Settings of an editor or an assistant are personal.
+.claude

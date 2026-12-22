@@ -1,0 +1,183 @@
+export const title = "The document";
+export const description = "Set the title, the metadata and the CSS of a page.";
+
+# The document
+
+Your component renders the whole document, from `<html>` down. Trita.js puts nothing around it, and adds the
+scripts of the page itself.
+
+```tsx
+// src/Document.tsx
+import type { ReactNode } from "react";
+import "./styles.css";
+
+export default function Document({ title, description, children }: {
+  title: string;
+  description?: string;
+  children: ReactNode;
+}) {
+  return (
+    <html lang="en">
+      <head>
+        <meta charSet="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>{title}</title>
+        {description && <meta name="description" content={description} />}
+        <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+      </head>
+      <body>{children}</body>
+    </html>
+  );
+}
+```
+
+Every page uses it, and passes its own title:
+
+```tsx
+export default async function ArticlePage({ slug }: { slug: string }) {
+  const article = await getArticle(slug);
+  return (
+    <Document title={article.title} description={article.summary}>
+      <article>{article.text}</article>
+    </Document>
+  );
+}
+```
+
+## Metadata deeper in the page
+
+React moves `<title>`, `<meta>` and `<link>` to the `<head>`, wherever you render them. So `Document` does not have to know
+the title:
+
+```tsx
+function Document({ children }: { children: ReactNode }) {
+  return (
+    <html lang="en">
+      <head>
+        <meta charSet="utf-8" />
+      </head>
+      <body>{children}</body>
+    </html>
+  );
+}
+
+export default async function ArticlePage({ slug }: { slug: string }) {
+  const article = await getArticle(slug);
+  return (
+    <Document>
+      <article>
+        <title>{article.title}</title>
+        <meta name="description" content={article.summary} />
+        <h1>{article.title}</h1>
+        <p>{article.text}</p>
+      </article>
+    </Document>
+  );
+}
+```
+
+The title and the description end up in the `<head>`. A component deeper in the page, which loads its own data, can give the
+metadata for it in the same way, but not inside `<Suspense>`. What loads there comes after the `<head>` has been sent: the
+browser still shows the title, but the metadata is in the `<body>`, where a search engine may not look.
+
+Render `<title>` in one place only: React does not replace the first with the second.
+
+## The address of the page
+
+`getRequestUrl()` gives the URL, for example for a canonical link:
+
+```tsx
+// src/CanonicalLink.tsx
+import { getRequestUrl } from "trita-js/url";
+
+export default function CanonicalLink() {
+  const { origin, pathname } = getRequestUrl();
+  return <link rel="canonical" href={origin + pathname} />;
+}
+```
+
+Render `<CanonicalLink />` in `Document`, and every page has one.
+
+Behind a proxy that ends HTTPS, that URL starts with `http:`. See [In production](/production#behind-a-proxy).
+
+## CSS
+
+Import a CSS file in the component that needs it, on the server or in the browser:
+
+```tsx
+// src/ArticleCard.tsx
+import "./ArticleCard.css";
+
+export default function ArticleCard({ title }: { title: string }) {
+  return <h2 className="article-card">{title}</h2>;
+}
+```
+
+Vite bundles the CSS, and the page gets a `<link>` for it in the `<head>`. There is no flash without styles: the browser
+waits for the stylesheet.
+
+CSS modules work too:
+
+```tsx
+// src/ArticleCard.tsx
+import styles from "./ArticleCard.module.css";
+
+export default function ArticleCard({ title }: { title: string }) {
+  return <h2 className={styles.card}>{title}</h2>;
+}
+```
+
+Anything that Vite can do with CSS, you can use here through a Vite plugin or a PostCSS config.
+
+## Files with a fixed name
+
+Vite copies what is in `public/` to `dist/client`, with the same name: `public/favicon.svg` becomes `/favicon.svg`. In
+development Vite serves those files, and in production your app does:
+
+<ForBase base="hono">
+
+```ts
+// src/server.tsx
+import { serveStatic } from "@hono/node-server/serve-static";
+
+app.use(
+  "/favicon.svg",
+  serveStatic({
+    root: "./dist/client",
+    onFound: (_path, c) => c.header("Cache-Control", "public, max-age=3600"),
+  }),
+);
+```
+
+</ForBase>
+<ForBase base="fetch">
+
+```ts
+// src/server.tsx
+import { staticMiddleware } from "srvx/static";
+
+const publicFiles = staticMiddleware({ dir: "./dist/client", maxAge: 3600 });
+
+export default {
+  fetch(request: Request) {
+    if (new URL(request.url).pathname === "/favicon.svg")
+      return publicFiles(request, () => handle(request));
+    return handle(request); // your own routes
+  },
+};
+```
+
+</ForBase>
+
+Do not keep these for a year: their name stays the same when the content changes.
+
+An image that you import gets a hash in its name, and goes to `/assets/`. Vite puts a very small one in the page itself.
+
+```tsx
+// src/Logo.tsx
+import logo from "./logo.svg";
+
+export default function Logo() {
+  return <img src={logo} alt="My site" width={120} height={40} />;
+}
+```

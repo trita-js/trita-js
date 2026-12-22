@@ -1,0 +1,81 @@
+export const title = "Introduction";
+export const description = "What Trita.js is, what you get, and when to choose something else.";
+
+# Introduction
+
+Trita.js is a fullstack React framework for Node. You write pages as React Server Components, and serve them
+<ForBase base="hono">from your own [Hono](https://hono.dev) app</ForBase><ForBase base="fetch">from your own fetch handler</ForBase>.
+
+<ForBase base="hono">
+
+```tsx
+app.get("/articles/:slug", (c) => {
+  return renderHtmlResponse(c, <ArticlePage slug={c.req.param("slug")} />);
+});
+```
+
+</ForBase>
+<ForBase base="fetch">
+
+```tsx
+if (pathname === "/articles") {
+  return renderHtmlResponse(request, <ArticlesPage />);
+}
+```
+
+</ForBase>
+
+```tsx
+export default async function ArticlePage({ slug }: { slug: string }) {
+  const article = await getArticle(slug); // your own function: a fetch, a query
+  return (
+    <Document title={article.title}>
+      <h1>{article.title}</h1>
+      <LikeButton articleId={article.id} />
+    </Document>
+  );
+}
+```
+
+The component runs on the server, and fetches its own data. `LikeButton` is a client component: only its code goes to
+the browser.
+
+## What you get
+
+- **Routes in code.** A route is a handler that returns a `Response`. There is no routing from folders, and nothing
+  happens that you did not write down.
+- **Data where you use it.** Every server component can fetch its own data, and slow parts can arrive later.
+- **Forms and server functions**, which can also work before the JavaScript is there, or without it.
+- **Real pages.** A link loads a page, as the web does by itself. Back, forward, open in a new tab: the browser does it.
+- **Caching with tags**, for data in your app and for pages in a cache in front of it.
+- **A Content Security Policy** that Trita.js completes for each page, so that inline scripts keep working.
+
+Trita.js helps, but does not take over. Do you set a status or a header yourself? Then yours stays.
+
+The name comes from the Latin *via trita*, "the well-trodden road". Trita.js takes the road that the web already has: links,
+forms, URLs and HTTP.
+
+## When it fits
+
+Trita.js suits sites where each page has its own address and its own content: a shop, a magazine, documentation, a
+company site, an app with forms and lists.
+
+Choose something else if:
+
+- **state must survive a change of page**, such as a music player that goes on playing. Every navigation starts a new
+  page;
+- **your app has to run outside Node**, for example on an edge runtime: Trita.js only supports Node for now;
+- **you want a stable API now.** Trita.js is at version 0.x, and a minor version may still change it. See
+  [Limitations and versions](/limitations).
+
+## Hono or fetch
+
+These docs exist twice: for an app on Hono, and for one on a plain fetch handler. The switch at the top changes the
+whole site, and you now read the one for <ForBase base="hono">Hono</ForBase><ForBase base="fetch">fetch</ForBase>.
+
+Hono gives you routing and middleware. With a fetch handler you write those yourself, and depend on one package less.
+Components, caching and everything in the browser are the same on both. Not sure? Take Hono.
+
+## Next
+
+[Installation](/installation) takes you from an empty folder to a page in the browser.

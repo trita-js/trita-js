@@ -1,0 +1,157 @@
+import ErrorBoundaryExample from "@/components/examples/ErrorBoundaryExample";
+
+export const title = "Errors and 404";
+export const description = "Show a page of your own for an error or a missing page, and send errors to your logging.";
+
+# Errors and 404
+
+Give your app a page for what does not exist, and one for what goes wrong:
+
+<ForBase base="hono">
+
+```tsx
+// src/server.tsx
+import { errorHandler, notFoundHandler } from "trita-js/server/hono";
+
+app.notFound(notFoundHandler((c) => <NotFoundPage path={c.req.path} />));
+app.onError(
+  errorHandler({
+    notFound: (c) => <NotFoundPage path={c.req.path} />,
+    error: () => <ErrorPage />,
+  }),
+);
+```
+
+`notFoundHandler()` is for an address without a route. `errorHandler()` handles what a route or a component throws:
+`notFound()`, `redirect()` and errors.
+
+</ForBase>
+<ForBase base="fetch">
+
+```tsx
+// src/server.tsx
+import {
+  responseForThrownValue,
+  runInRequestScope,
+} from "trita-js/server/fetch";
+
+function handle(request: Request): Promise<Response> {
+  return runInRequestScope(request, async () => {
+    try {
+      return await route(request);
+    } catch (error) {
+      return responseForThrownValue(error, request, {
+        notFound: (request) => (
+          <NotFoundPage path={new URL(request.url).pathname} />
+        ),
+        error: () => <ErrorPage />,
+      });
+    }
+  });
+}
+```
+
+It handles what a route or a component throws: `notFound()`, `redirect()` and errors. Write `return await`, because
+without `await` the `catch` does not run. Call `notFound()` at the end of your routes, for an address that you do not know.
+
+</ForBase>
+
+In a component, call `notFound()` if the data does not exist:
+
+```tsx
+import { notFound } from "trita-js/server";
+
+export default async function ArticlePage({ slug }: { slug: string }) {
+  const article = await getArticle(slug);
+  if (!article) notFound();
+  return <h1>{article.title}</h1>;
+}
+```
+
+The visitor gets your page with status 404. For an error it is 500, without the headers that the failed page had set, so
+that no cache keeps it.
+
+**Keep the error page simple.** If it fails as well, the visitor gets the text "Internal Server Error". So fetch no data in
+it. Do not show the message of the error either: it can hold details of your server.
+
+An error in your 404 page is an error like any other: the visitor gets the error page, with status 500.
+
+## An error in one part
+
+An error inside `<Suspense>` does not break the page. The visitor keeps the rest, and React shows the fallback of the
+nearest error boundary. Without a boundary, React empties the page in the browser.
+
+So put a boundary around a part that may fail:
+
+```tsx
+// src/ArticleComments.tsx
+import { Suspense } from "react";
+import Comments from "./Comments";
+import ErrorBoundary from "./ErrorBoundary";
+
+export default function ArticleComments({ articleId }: { articleId: string }) {
+  return (
+    <ErrorBoundary fallback={<p>The comments are not available right now.</p>}>
+      <Suspense fallback={<p>Loading comments…</p>}>
+        <Comments articleId={articleId} />
+      </Suspense>
+    </ErrorBoundary>
+  );
+}
+```
+
+## Errors in the browser
+
+React has no ready-made error boundary, but this is all it takes:
+
+```tsx
+// src/ErrorBoundary.tsx
+"use client";
+
+import { Component, type ReactNode } from "react";
+
+export default class ErrorBoundary extends Component<
+  { fallback: ReactNode; children: ReactNode },
+  { hasError: boolean }
+> {
+  state = { hasError: false };
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  render() {
+    return this.state.hasError ? this.props.fallback : this.props.children;
+  }
+}
+```
+
+If a client component fails while it renders, only the part inside the boundary goes:
+
+<ErrorBoundaryExample />
+
+A boundary does not catch an error in an event handler. Use `try` there.
+
+## Send errors to your logging
+
+Trita.js writes errors on the server to the console. Give it a function of your own, once, when the app starts:
+
+```ts
+import { setErrorReporter } from "trita-js/server";
+
+setErrorReporter((error, { request, didRequestFail }) => {
+  logger.error({ error, url: request.url, didRequestFail });
+});
+```
+
+`didRequestFail` is `false` if the visitor got the page, without the part that failed. `notFound()` and `redirect()` are not
+errors, and a visitor who leaves is not one either.
+
+Errors in the browser do not come here. Listen for those with `window.addEventListener("error", …)` in a client component.
+
+## Good to know
+
+- **Call `notFound()` outside `<Suspense>`** if the status has to be 404. See
+  [Fetching data](/fetching-data#what-belongs-outside-suspense).
+- **In production, the browser does not get the message of a server error**, only a code.
+- <ForBase base="hono">**An `HTTPException` of Hono keeps its own response.**</ForBase><ForBase base="fetch">**An error outside the `try`** goes to your server, which decides what the visitor gets.</ForBase>

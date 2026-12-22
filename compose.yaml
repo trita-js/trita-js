@@ -1,0 +1,89 @@
+# Everything of Trita.js locally, dev servers and production builds, behind one port:
+#
+#   docker compose up -d
+#
+#   http://dev-docs.localhost:8000           the docs (apps/docs)
+#   http://docs.localhost:8000               the same as a production build, as in the image: node dist/rsc/server.js, without Vite
+#
+#   http://dev-hello-hono.localhost:8000     the smallest app (examples/hello-hono)
+#   http://dev-hello-fetch.localhost:8000    the same app on a plain fetch handler (examples/hello-fetch)
+#   http://dev-webshop.localhost:8000        a small webshop (examples/webshop)
+#
+# A name that ends in .localhost points to your own machine in every browser: no /etc/hosts. Caddy
+# (local-domains) sends each name to the service with the same name; the apps themselves publish no port.
+# dev- in front: a dev server with Vite; without it: the production build.
+# Port 80 is left free on purpose, for other projects with a proxy of their own.
+name: trita-js
+
+x-workspace: &workspace
+  build:
+    # The toolchain (Node and pnpm) from the base stage of the Dockerfile. The whole workspace as
+    # context: the lockfile and packageManager are in the root.
+    context: .
+    target: base
+  user: node
+  working_dir: /app
+  volumes:
+    # The whole workspace, so packages/trita-js too: a change there also reloads.
+    - .:/app:cached
+  environment:
+    NODE_ENV: development
+
+x-dev-server: &dev-server
+  <<: *workspace
+  depends_on:
+    install:
+      condition: service_completed_successfully
+  restart: unless-stopped
+
+# A production build: the prod stage of the Dockerfile, for the app in APP. After a change:
+# docker compose up -d --build docs.
+x-production: &production
+  restart: unless-stopped
+
+services:
+  # node_modules is in the working folder and shared by every app, so it is installed once, before the dev
+  # servers start: several installs at the same time in one node_modules get in each other's way. If
+  # everything is already there, this takes a second.
+  install:
+    <<: *workspace
+    command: pnpm install --frozen-lockfile
+
+  dev-docs:
+    <<: *dev-server
+    command: pnpm --filter docs dev --host 0.0.0.0 --port 5173 --strictPort
+    env_file:
+      - path: apps/docs/.env.local
+        required: false
+
+  dev-hello-hono:
+    <<: *dev-server
+    command: pnpm --filter hello-hono dev --host 0.0.0.0 --port 5173 --strictPort
+
+  dev-hello-fetch:
+    <<: *dev-server
+    command: pnpm --filter hello-fetch dev --host 0.0.0.0 --port 5173 --strictPort
+
+  dev-webshop:
+    <<: *dev-server
+    command: pnpm --filter webshop dev --host 0.0.0.0 --port 5173 --strictPort
+
+  docs:
+    <<: *production
+    build: { context: ., target: prod, args: { APP: docs } }
+    image: trita-js-docs
+
+  local-domains:
+    image: caddy:2.11.9-alpine
+    ports:
+      # Only on this machine, not on the network.
+      - "127.0.0.1:8000:80"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on:
+      - dev-docs
+      - docs
+      - dev-hello-hono
+      - dev-hello-fetch
+      - dev-webshop
+    restart: unless-stopped

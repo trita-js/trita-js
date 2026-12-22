@@ -1,0 +1,43 @@
+packages:
+  - packages/*
+  - apps/*
+  - examples/*
+
+# One node_modules for your Mac and the containers, in the working directory: that way your editor finds
+# the dependencies. A few packages have a binary per platform (rolldown, lightningcss, Tailwind,
+# TypeScript). pnpm therefore installs them for macOS and for Linux with musl (the Alpine image), both
+# for the processor of this machine: the containers run on the same processor as your Mac.
+supportedArchitectures:
+  os: [darwin, linux]
+  cpu: [current]
+  libc: [current, musl]
+
+# The store in the working directory (in .gitignore), on the same file system as node_modules: then pnpm
+# can link instead of copy, and your Mac and the containers use the same store.
+storeDir: .pnpm-store
+
+# React Server Components: these four must move exactly together. react-server-dom-webpack is the
+# RSC runtime of React and belongs with exactly the same version of react and react-dom; React promises
+# no semver between minor versions for the bundler API of RSC. @vitejs/plugin-rsc is built against that
+# runtime. Hence exact versions, once here, and "catalog:" in every package.json. What an app may have is wider: every
+# patch (~), in dependencies and peerDependencies of packages/trita-js/package.json.
+# Upgrading: change all of them at once, `pnpm install`, and test both dev and build.
+catalog:
+  react: 19.3.1
+  react-dom: 19.3.1
+  react-server-dom-webpack: 19.3.1
+  '@vitejs/plugin-rsc': 0.5.41
+
+# The types of @vitejs/plugin-rsc import react and react-dom, but the plugin does not list @types/react.
+# pnpm then looks for them in the hoisted directory of the whole workspace, where another version can be: its global
+# JSX would clash with that of React 19. As an optional peer, the plugin gets the types of the app.
+packageExtensions:
+  '@vitejs/plugin-rsc':
+    peerDependencies:
+      '@types/react': '*'
+      '@types/react-dom': '*'
+    peerDependenciesMeta:
+      '@types/react':
+        optional: true
+      '@types/react-dom':
+        optional: true

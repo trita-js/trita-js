@@ -1,0 +1,175 @@
+@import "tailwindcss";
+/* The class prose, for the text of a page. */
+@plugin "@tailwindcss/typography";
+
+@font-face {
+  font-family: "Inter";
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("./fonts/inter.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Inter";
+  font-style: italic;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("./fonts/inter-italic.woff2") format("woff2");
+}
+/* Arial with the measures of Inter, so that the text hardly moves when Inter arrives. */
+@font-face {
+  font-family: "Inter Fallback";
+  src: local("Arial");
+  size-adjust: 106.3%;
+  ascent-override: 91.1%;
+  descent-override: 22.7%;
+  line-gap-override: 0%;
+}
+
+@theme {
+  --font-sans: "Inter", "Inter Fallback", ui-sans-serif, system-ui, sans-serif;
+}
+
+/* Dark if the visitor chose it (ThemeToggle), and otherwise if the system is dark. */
+@custom-variant dark {
+  &:where([data-theme="dark"], [data-theme="dark"] *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where(:not([data-theme] *, [data-theme])) {
+      @slot;
+    }
+  }
+}
+
+/* For what the browser draws itself, such as scrollbars. */
+html[data-theme="light"] {
+  color-scheme: light;
+}
+html[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+/* mdx/rehype-scrollable-tables.ts. The margin is on the box, so that the scrollbar is right below the table. */
+.prose .table-scroll {
+  overflow-x: auto;
+  margin-block: 2em;
+}
+.prose .table-scroll > table {
+  margin-block: 0;
+}
+.prose .table-scroll:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+/* mdx/rehype-table-row-headers.ts. The typography plugin only styles td. */
+.prose :where(tbody th[scope="row"]):not(:where([class~="not-prose"] *)) {
+  padding: 0.5714286em;
+  padding-inline-start: 0;
+  text-align: start;
+  vertical-align: baseline;
+  font-weight: 600;
+}
+
+/* Shiki gives every piece of code a color for light and one for dark. */
+.shiki,
+.shiki span {
+  @variant dark {
+    color: var(--shiki-dark) !important;
+    background-color: var(--shiki-dark-bg) !important;
+  }
+}
+
+/* Avoids a single word on the last line of a paragraph, and gives the lines of a heading about the same length. */
+@layer base {
+  :is(p, li) {
+    text-wrap: pretty;
+  }
+  :is(h1, h2, h3) {
+    text-wrap: balance;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
+/* The menu of a small screen. While it is open, the page behind it does not scroll. */
+@media (width < 64rem) {
+  html:has(#docs-menu:popover-open) {
+    overflow: hidden;
+  }
+
+  #docs-menu {
+    overscroll-behavior: contain;
+  }
+}
+
+/* allow-discrete keeps it visible until the fade out is done. data-was-open: see DocsMenuEffects.tsx. */
+@media (width < 64rem) and (prefers-reduced-motion: no-preference) {
+  #docs-menu {
+    opacity: 0;
+  }
+
+  #docs-menu[data-was-open] {
+    transition:
+      opacity 150ms ease-out,
+      display 150ms allow-discrete,
+      overlay 150ms allow-discrete;
+  }
+
+  #docs-menu:popover-open {
+    opacity: 1;
+    transition: opacity 150ms ease-out;
+
+    @starting-style {
+      opacity: 0;
+    }
+  }
+}
+
+/* A heading that is scrolled to stays below the bar. */
+#content [id] {
+  scroll-margin-top: 5.5rem;
+}
+
+/* mdx/rehype-heading-links.ts */
+.heading-link {
+  margin-left: 0.25em;
+  color: var(--color-zinc-400);
+  font-weight: 400;
+  text-decoration: none;
+  opacity: 0;
+  transition: opacity 150ms;
+}
+
+:is(h1, h2, h3):hover .heading-link,
+.heading-link:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .heading-link {
+    opacity: 1;
+  }
+}
+
+/*
+ * A long sidebar starts with the link of this page in view. The target is above that link, so that a link in the upper
+ * part does not make it scroll. Only where the sidebar scrolls by itself: elsewhere it would scroll the page.
+ */
+@media (width >= 64rem) {
+  .sidebar-link[aria-current="page"] {
+    position: relative;
+  }
+
+  .sidebar-link[aria-current="page"]::before {
+    content: "";
+    position: absolute;
+    top: -45dvh;
+    height: 1px;
+    scroll-initial-target: nearest;
+  }
+}

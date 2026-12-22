@@ -1,0 +1,278 @@
+export const title = "Installation";
+export const description = "From an empty folder to a page in the browser, in development and as a production build.";
+
+# Installation
+
+In this guide you go from an empty folder to a page in the browser. You need Node 22.18 or later.
+
+## Install the packages
+
+Create a `package.json`:
+
+```json
+{
+  "name": "my-app",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "start": "NODE_ENV=production node dist/rsc/server.js"
+  }
+}
+```
+
+And install Trita.js, React, Vite and TypeScript:
+
+<ForBase base="hono">
+
+```bash
+npm install trita-js hono @hono/node-server
+npm install --save-exact react@19.3.1 react-dom@19.3.1
+npm install --save-dev vite @vitejs/plugin-react typescript @types/node @types/react @types/react-dom
+```
+
+</ForBase>
+<ForBase base="fetch">
+
+```bash
+npm install trita-js srvx
+npm install --save-exact react@19.3.1 react-dom@19.3.1
+npm install --save-dev vite @vitejs/plugin-react typescript @types/node @types/react @types/react-dom
+```
+
+Node has no server of its own for a fetch handler. `srvx` is one, and it also serves the files of the build. Another server
+that runs a fetch handler works too: Trita.js does not depend on which one you use in production.
+
+</ForBase>
+
+Keep React on 19.3, and update to 19.4 only together with Trita.js: see [Limitations and versions](/limitations#the-version-of-react).
+
+## Configure Vite and TypeScript
+
+```ts
+// vite.config.ts
+import react from "@vitejs/plugin-react";
+import { trita } from "trita-js/vite";
+import { defineConfig } from "vite";
+
+export default defineConfig({
+  plugins: [
+    trita({
+      appModule: "src/server.tsx",
+      productionServerModule: "src/production-server.ts",
+    }),
+    react(),
+  ],
+});
+```
+
+`appModule` is your app. `productionServerModule` starts it in production. In development, Vite is the server.
+
+```json
+// tsconfig.json
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "types": ["node", "vite/client"]
+  },
+  "include": ["src", "vite.config.ts"]
+}
+```
+
+### Optional: `@/` for `src/`
+
+With folders in `src/`, an alias keeps the imports short: `@/components/Header` instead of `../../components/Header`. Add
+it to `compilerOptions` in `tsconfig.json`:
+
+```json
+"paths": { "@/*": ["./src/*"] }
+```
+
+And let Vite read it from there, in `defineConfig()` in `vite.config.ts`:
+
+```ts
+resolve: { tsconfigPaths: true },
+```
+
+It works in every TypeScript file that Vite builds: server components, client components and server functions. In
+`vite.config.ts` itself, use a relative path. For imports in other files, such as MDX, set `resolve.alias` of Vite instead.
+
+## Write a page
+
+A page is a component that renders the whole document, from `<html>` down:
+
+```tsx
+// src/HomePage.tsx
+export default function HomePage() {
+  return (
+    <html lang="en">
+      <head>
+        <meta charSet="utf-8" />
+        <title>My app</title>
+      </head>
+      <body>
+        <h1>Hello</h1>
+      </body>
+    </html>
+  );
+}
+```
+
+And the app gives it an address:
+
+<ForBase base="hono">
+
+```tsx
+// src/server.tsx
+import { serveStatic } from "@hono/node-server/serve-static";
+import { Hono } from "hono";
+import { renderHtmlResponse, requestScope } from "trita-js/server/hono";
+import HomePage from "./HomePage";
+
+const app = new Hono();
+
+// The JavaScript and CSS of the build.
+// The names contain a hash, so a browser may keep them for a year.
+app.use(
+  "/assets/*",
+  serveStatic({
+    root: "./dist/client",
+    onFound: (_path, c) =>
+      c.header("Cache-Control", "public, max-age=31536000, immutable"),
+  }),
+);
+
+app.use(requestScope());
+app.get("/", (c) => renderHtmlResponse(c, <HomePage />));
+
+export default app;
+```
+
+This is an ordinary Hono app. `requestScope()` keeps what belongs to one request together, and most of Trita.js needs it:
+put it before your routes.
+
+</ForBase>
+<ForBase base="fetch">
+
+```tsx
+// src/server.tsx
+import { staticMiddleware } from "srvx/static";
+import {
+  renderHtmlResponse,
+  runInRequestScope,
+  type FetchServerApp,
+} from "trita-js/server/fetch";
+import HomePage from "./HomePage";
+
+// The JavaScript and CSS of the build.
+// The names contain a hash, so a browser may keep them for a year.
+const clientAssets = staticMiddleware({
+  dir: "./dist/client",
+  maxAge: 31_536_000,
+  immutable: true,
+});
+
+async function route(request: Request): Promise<Response> {
+  const { pathname } = new URL(request.url);
+  if (pathname === "/") return renderHtmlResponse(request, <HomePage />);
+  return new Response("Not found", { status: 404 });
+}
+
+function handle(request: Request): Promise<Response> {
+  return runInRequestScope(request, () => route(request));
+}
+
+export default {
+  fetch(request) {
+    const { pathname } = new URL(request.url);
+    if (pathname.startsWith("/assets/"))
+      return clientAssets(request, () => handle(request));
+    return handle(request);
+  },
+} satisfies FetchServerApp;
+```
+
+An app is an object with `fetch(request)`. `runInRequestScope()` keeps what belongs to one request together, and most of
+Trita.js needs it: put it around everything you do for a request.
+
+</ForBase>
+
+Start it, and open the address that Vite shows:
+
+```bash
+npm run dev
+```
+
+In a container, Vite has to listen on every address: `npm run dev -- --host`.
+
+## Run it in production
+
+This file listens on a port:
+
+<ForBase base="hono">
+
+```ts
+// src/production-server.ts
+import { serve } from "@hono/node-server";
+import app from "./server";
+
+const server = serve(
+  { fetch: app.fetch, port: Number(process.env.PORT ?? 3000) },
+  (info) => {
+    console.log(`listening on http://localhost:${info.port}`);
+  },
+);
+
+// Let running requests finish when the process has to stop.
+for (const signal of ["SIGTERM", "SIGINT"] as const) {
+  process.once(signal, () => server.close(() => process.exit(0)));
+}
+```
+
+</ForBase>
+<ForBase base="fetch">
+
+```ts
+// src/production-server.ts
+import { serve } from "srvx";
+import app from "./server";
+
+// Listens on PORT, or 3000.
+const server = serve({
+  fetch: (request) => app.fetch(request),
+  gracefulShutdown: false,
+});
+
+// Let running requests finish when the process has to stop.
+for (const signal of ["SIGTERM", "SIGINT"] as const) {
+  process.once(signal, async () => {
+    await server.close();
+    process.exit(0);
+  });
+}
+```
+
+srvx can also stop by itself, but it does not end the process: an open connection to a database, for example, then keeps
+it running. Hence `gracefulShutdown: false`, and `process.exit()`.
+
+</ForBase>
+
+```bash
+npm run build
+npm start
+```
+
+The build puts the server in `dist/rsc` and the files for the browser in `dist/client`. Start it from the folder of your
+app, because `./dist/client` is relative to where the process runs.
+
+## Next
+
+In [Your first app](/first-app) the page gets data, something to click on, and a form.

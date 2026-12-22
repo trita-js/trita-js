@@ -1,0 +1,69 @@
+export const title = "How Trita.js works";
+export const description = "What happens between a request and a page that works, and what happens when you click a link.";
+
+# How Trita.js works
+
+You do not need this page to use Trita.js. It helps when you wonder why something is the way it is.
+
+## From request to page
+
+1. **Your app gets the request.** <ForBase base="hono">Hono picks the route.</ForBase><ForBase base="fetch">Your handler picks the page.</ForBase> Trita.js does nothing until you call one of its functions.
+2. **The server components run.** `renderHtmlResponse()` renders your page to the format of React Server Components: a
+   description of the page, with a reference in the place of each client component. This is the *payload*.
+3. **The payload becomes HTML.** Now the client components render too, so that the visitor sees the whole page before any
+   JavaScript is there.
+4. **The browser gets both.** The HTML shows the page. The payload is in the same response, in `<script>` tags at the end.
+5. **React hydrates.** It builds the same tree from the payload, connects it to the HTML, and your buttons work.
+
+A page is one tree, from `<html>` down. That is why a context can reach every client component on it.
+
+Everything of one request, such as what `memoizePerRequest()` remembers and what the data said about caching, is in the
+*request scope*. <ForBase base="hono">`requestScope()`</ForBase><ForBase base="fetch">`runInRequestScope()`</ForBase> makes one with `AsyncLocalStorage` of Node, so your functions find it without passing it on.
+
+## Two moments
+
+React first renders everything outside `<Suspense>`: the *shell*. Then the status and the headers go out, and the rest
+follows as soon as it is ready.
+
+That is the reason for a rule that comes back throughout these docs: what decides the status or a header belongs outside
+`<Suspense>`.
+
+It also explains why some pages do not stream. A hash in a Content Security Policy, or the lifetime of a page in a
+shared cache, is in a header, but depends on the whole page. Trita.js then waits until everything is there. For a shared
+cache that costs little: the cache answers the visitors after that.
+
+## What happens when you click a link
+
+The browser loads the next page, as on any website. Trita.js has no router in the browser that fetches the next page with
+JavaScript and replaces the content. That gives you:
+
+- **one way in which a page appears.** What works on the first visit works after a click;
+- **caching with one set of rules**, those of HTTP, for every navigation;
+- **less JavaScript** and no memory that fills up during a long visit.
+
+It costs you state that survives a navigation. That has to be in the URL, a cookie, storage or on the server.
+
+The browser can also [load a page in advance and show a transition between pages](/faster-navigation). And for a part of a
+page there is [fetching a server component](/fetching-server-components).
+
+## Two kinds of cache
+
+- [`cacheResult()`](/caching-data) is in your app, and keeps **data**. It saves a call to your API or database.
+- [`Cache-Control`](/caching-pages) is for a cache in front of your app, and is about **responses**: a page, or a server
+  component that you fetch. It saves the whole render.
+
+They are connected by what the data reports: `limitCacheLifetime()` and `addCacheTags()` count for the data, and for every
+response that uses it. Trita.js itself keeps only data: responses are kept by the cache in front of your app.
+
+Data without a lifetime is not kept. A page without one gets `private, no-store` from
+<ForBase base="hono">`httpCacheHeaders()`</ForBase><ForBase base="fetch">`withHttpCacheHeaders()`</ForBase>. If you do not use that, Trita.js sets no `Cache-Control`, and HTTP then
+lets a cache decide for itself.
+
+## What Vite does
+
+Your code is built three times: for the server components, for rendering client components to HTML, and for the browser.
+React has a different version for the first. That is why a file with `"use client"` gets a module of its own on the server
+as well, and why you cannot use `useState()` in a server component.
+
+In development, Vite is the server and passes requests on to your app. In production there is no Vite: the build is an
+ordinary Node program.

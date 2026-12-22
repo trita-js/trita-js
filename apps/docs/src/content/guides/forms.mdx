@@ -1,0 +1,349 @@
+import MakeSlugForm from "@/components/examples/MakeSlugForm";
+
+export const title = "Forms and server functions";
+export const description = "Send a form to a function on the server, show errors next to the field, and make it work without JavaScript.";
+
+# Forms and server functions
+
+A server function runs on the server, and the browser calls it like any other function. Put them in a file that starts
+with `"use server"`:
+
+```ts
+// src/newsletter.functions.ts
+"use server";
+
+import { saveSubscriber } from "./newsletter";
+
+export interface SubscribeState {
+  email: string;
+  error?: string;
+  isDone?: boolean;
+}
+
+export async function subscribe(
+  _previous: SubscribeState,
+  formData: FormData,
+): Promise<SubscribeState> {
+  const email = String(formData.get("email") ?? "").trim();
+  if (!/^\S+@\S+$/.test(email))
+    return { email, error: "Enter an email address." };
+  await saveSubscriber(email);
+  return { email, isDone: true };
+}
+```
+
+Use it in a form, with React's `useActionState()` for what it returns:
+
+```tsx
+// src/SubscribeForm.tsx
+"use client";
+
+import { useActionState } from "react";
+import { subscribe } from "./newsletter.functions";
+
+export default function SubscribeForm() {
+  const [state, formAction, isPending] = useActionState(subscribe, {
+    email: "",
+  });
+  if (state.isDone) return <p>Thank you. We will write to {state.email}.</p>;
+  return (
+    <form action={formAction}>
+      <label>
+        Email <input name="email" type="email" defaultValue={state.email} />
+      </label>
+      <button disabled={isPending}>Subscribe</button>
+      {state.error && <p role="alert">{state.error}</p>}
+    </form>
+  );
+}
+```
+
+And give the calls an address in your app:
+
+<ForBase base="hono">
+
+```tsx
+// src/server.tsx
+import { requestScope, serverFunctions } from "trita-js/server/hono";
+
+app.use(requestScope());
+app.use(serverFunctions({ path: "/_functions" }));
+```
+
+</ForBase>
+<ForBase base="fetch">
+
+```tsx
+// src/server.tsx
+import {
+  runInRequestScope,
+  serverFunctionsEndpoint,
+} from "trita-js/server/fetch";
+
+const serverFunctions = serverFunctionsEndpoint({ path: "/_functions" });
+
+function handle(request: Request): Promise<Response> {
+  return runInRequestScope(request, async () => {
+    const response =
+      await serverFunctions.respondIfServerFunctionRequest(request);
+    return response ?? route(request); // your own routes, with error handling
+  });
+}
+```
+
+</ForBase>
+
+Try it here. This form makes a slug of a title:
+
+<MakeSlugForm />
+
+## Every function is public
+
+Anyone can call an export of a `"use server"` file, with any arguments, also if no page uses it. So in every function:
+
+- **check the input**, because the types only hold in your own code;
+- **check who calls**, for example with your session cookie;
+- **return only what the visitor may see.**
+
+```ts
+// src/comments.functions.ts
+"use server";
+
+import { notFound } from "trita-js/server";
+import { mayDeleteComment, removeComment } from "./comments";
+import { getCurrentUser } from "./session";
+
+export async function deleteComment(commentId: string): Promise<void> {
+  const user = await getCurrentUser();
+  if (
+    typeof commentId !== "string" ||
+    !(await mayDeleteComment(user, commentId))
+  ) {
+    notFound();
+  }
+  await removeComment(commentId);
+}
+```
+
+A form on another site cannot call the endpoint: Trita.js requires a header that such a form cannot send.
+
+## Show the result
+
+The page does not render again after a call. The new state comes from what the function returns: text, an object, or even
+JSX. Do you want to show another page, or this one with new data? Then redirect:
+
+```ts
+// src/add-comment.functions.ts
+"use server";
+
+import { redirect } from "trita-js/server";
+import { saveComment } from "./comments";
+
+export async function addComment(formData: FormData): Promise<void> {
+  const slug = String(formData.get("slug") ?? "");
+  const text = String(formData.get("text") ?? "").trim();
+  if (text) await saveComment(slug, text);
+  redirect(`/articles/${encodeURIComponent(slug)}`);
+}
+```
+
+The form is on the page of the article. It needs no state, so it can be a server component:
+
+```tsx
+// src/CommentForm.tsx
+import { addComment } from "./add-comment.functions";
+
+export default function CommentForm({ slug }: { slug: string }) {
+  return (
+    <form action={addComment}>
+      <input type="hidden" name="slug" value={slug} />
+      <textarea name="text" required aria-label="Your comment" />
+      <button>Send</button>
+    </form>
+  );
+}
+```
+
+The form stays pending until the next page is there. If the data is in a [cache](/caching-data), call `invalidateTags()` first.
+
+A redirect to the current address with only another `#…` does not load the page again. Leave out the hash if the data has
+to be new.
+
+## Set a cookie
+
+`setResponseCookie()` sends a cookie along with the result, or with a redirect:
+
+```ts
+// src/log-in.functions.ts
+"use server";
+
+import { redirect, setResponseCookie } from "trita-js/server";
+import { createSession } from "./session";
+
+export async function logIn(
+  _previous: { error?: string },
+  formData: FormData,
+): Promise<{ error?: string }> {
+  const session = await createSession(
+    String(formData.get("email")),
+    String(formData.get("password")),
+  );
+  if (!session) return { error: "That is not the right password." };
+  setResponseCookie("session", session.id, {
+    httpOnly: true,
+    secure: true,
+    sameSite: "Lax",
+    maxAgeSeconds: 604_800,
+  });
+  redirect("/account");
+}
+```
+
+Only `path` has a default: `/`, the whole site. So choose `httpOnly` and `secure` yourself. To remove the cookie, set it
+with `maxAgeSeconds: 0`. In a handler, set a cookie on the response, as you do without Trita.js.
+
+## Without JavaScript
+
+A form can also work before the JavaScript is there, or without it. The browser then sends a POST to the page itself.
+Add that route:
+
+<ForBase base="hono">
+
+```tsx
+// src/server.tsx
+import { csrf } from "hono/csrf";
+import { getServerFunctionResult } from "trita-js/server";
+import {
+  renderHtmlResponse,
+  runServerFunctionFromForm,
+} from "trita-js/server/hono";
+import NewsletterPage from "./NewsletterPage";
+import { subscribe } from "./newsletter.functions";
+
+app.get("/newsletter", (c) => renderHtmlResponse(c, <NewsletterPage />));
+
+app.post("/newsletter", csrf(), runServerFunctionFromForm(), (c) => {
+  const hasError = getServerFunctionResult(subscribe)?.result.error;
+  return renderHtmlResponse(c, <NewsletterPage />, hasError ? 422 : 200);
+});
+```
+
+`csrf()` is needed here: a form on another site can send this POST too.
+
+</ForBase>
+<ForBase base="fetch">
+
+```tsx
+// src/server.tsx
+import { getServerFunctionResult, notFound } from "trita-js/server";
+import {
+  isSameOriginRequest,
+  renderHtmlResponse,
+  runServerFunctionFromForm,
+} from "trita-js/server/fetch";
+import NewsletterPage from "./NewsletterPage";
+import { subscribe } from "./newsletter.functions";
+
+async function newsletter(request: Request): Promise<Response> {
+  if (request.method === "POST") {
+    if (!isSameOriginRequest(request))
+      return new Response("Forbidden", { status: 403 });
+    const response = await runServerFunctionFromForm(await request.formData());
+    if (response) return response; // a redirect, for example
+  }
+  const hasError = getServerFunctionResult(subscribe)?.result.error;
+  return renderHtmlResponse(request, <NewsletterPage />, {
+    status: hasError ? 422 : 200,
+  });
+}
+
+async function route(request: Request): Promise<Response> {
+  if (new URL(request.url).pathname === "/newsletter")
+    return newsletter(request);
+  notFound();
+}
+```
+
+`isSameOriginRequest()` is needed here: a form on another site can send this POST too. `request.formData()` throws if the
+body is not a form, and that becomes your error page.
+
+</ForBase>
+
+`useActionState()` now also shows the result in this page. A page after a POST gets `private, no-store`, so no cache keeps
+it.
+
+## Call it from an event handler
+
+Not every call is a form:
+
+```tsx
+// src/DeleteButton.tsx
+"use client";
+
+import { useTransition } from "react";
+import { deleteComment } from "./comments.functions";
+
+export default function DeleteButton({ commentId }: { commentId: string }) {
+  const [isPending, startTransition] = useTransition();
+  return (
+    <button
+      disabled={isPending}
+      onClick={() => startTransition(() => deleteComment(commentId))}
+    >
+      Delete
+    </button>
+  );
+}
+```
+
+## When a call fails
+
+Return what the visitor can solve, as `subscribe()` does. Any other error is thrown in the browser as a
+`ServerFunctionError`. Its message does not say what went wrong on the server.
+
+```tsx
+// src/DeleteButton.tsx
+"use client";
+
+import { useState, useTransition } from "react";
+import { ServerFunctionError } from "trita-js/client";
+import { deleteComment } from "./comments.functions";
+
+export default function DeleteButton({ commentId }: { commentId: string }) {
+  const [isPending, startTransition] = useTransition();
+  const [message, setMessage] = useState("");
+
+  async function deleteOrExplain() {
+    try {
+      await deleteComment(commentId);
+    } catch (error) {
+      if (error instanceof ServerFunctionError && error.isFromOtherBuild)
+        location.reload();
+      else setMessage("That did not work. Try again.");
+    }
+  }
+
+  return (
+    <>
+      <button
+        disabled={isPending}
+        onClick={() => startTransition(deleteOrExplain)}
+      >
+        Delete
+      </button>
+      {message && <p role="alert">{message}</p>}
+    </>
+  );
+}
+```
+
+`isFromOtherBuild` means that you deployed a new version while the page was open. In a form or a transition you do not
+need `try`: the nearest [error boundary](/errors#errors-in-the-browser) catches it.
+
+## Good to know
+
+- **Calls from one page run one after another**, also from different forms. So a second click sees the cookie or the data
+  that the first one changed. A slow function holds up the next one: to fetch data, use a
+  [server component](/fetching-server-components) or a route of your own. Another tab does not wait.
+- **Limit the size of a body.** <ForBase base="hono">Put `bodyLimit()` of Hono in front of the endpoint and the POST routes.</ForBase><ForBase base="fetch">With srvx: `serve({ fetch, maxRequestBodySize: 1_000_000 })`.</ForBase>
+- **A form that only searches needs none of this.** Use `<form method="get">`, and [read the URL](/reading-the-url).

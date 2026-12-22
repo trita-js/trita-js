@@ -1,0 +1,164 @@
+export const title = "Caching data";
+export const description = "Keep data between requests with cacheResult(), and stop using it with invalidateTags() when it changes.";
+
+# Caching data
+
+`cacheResult()` keeps the result of a function between requests. The next visitor gets the data right away, without a call
+to your API or database.
+
+This is about the data. The pages that show it can be [cached too](/caching-pages).
+
+Create one cache for your app:
+
+```ts
+// src/cache.ts
+import { createCache } from "trita-js/server";
+
+export const { cacheResult, invalidateTags } = createCache();
+```
+
+Put `cacheResult()` around the function that fetches the data:
+
+```ts
+// src/articles.ts
+import { addCacheTags, limitCacheLifetime } from "trita-js/server";
+import { cacheResult } from "./cache";
+
+export const getArticle = cacheResult(
+  async (slug: string): Promise<Article> => {
+    const response = await fetch(
+      `${process.env.API_URL}/articles/${encodeURIComponent(slug)}`,
+    );
+    if (!response.ok) throw new Error(`Article ${slug}: ${response.status}`);
+
+    limitCacheLifetime({ maxAgeSeconds: 3600 }); // keep it for an hour
+    addCacheTags([`article:${slug}`]); // the name to invalidate it by
+    return response.json();
+  },
+  { keyPrefix: "article" },
+);
+```
+
+Then call it like any other function:
+
+```tsx
+export default async function ArticlePage({ slug }: { slug: string }) {
+  const article = await getArticle(slug);
+  return <h1>{article.title}</h1>;
+}
+```
+
+`keyPrefix` is the name of the data. Together with the arguments it is the key: `getArticle("a")` and `getArticle("b")`
+are kept apart. An error is not kept, so the next call tries again.
+
+## Choose how long
+
+`limitCacheLifetime()` says how long the result may be kept. **Without it, nothing is kept.**
+
+```ts
+import { limitCacheLifetime } from "trita-js/server";
+
+// A minute.
+limitCacheLifetime({ maxAgeSeconds: 60 });
+
+// Until you call invalidateTags(), at most 365 days.
+limitCacheLifetime({ maxAgeSeconds: Infinity });
+
+// Do not keep this result.
+limitCacheLifetime({ maxAgeSeconds: 0 });
+```
+
+Call it as often as you like: the shortest time counts.
+
+With `Infinity`, data stays outdated when a call to `invalidateTags()` goes missing, such as a webhook that fails. A shorter time,
+such as a week, limits how long that lasts.
+
+## Invalidate by tag
+
+Has the data changed at the source? Call `invalidateTags()` with a list of tags, for example from a webhook of your CMS. Data
+with one of those tags that was kept until now is no longer used. `invalidateTags()` fetches nothing itself: the next call
+that needs the data does, and keeps the new result.
+
+<ForBase base="hono">
+
+```ts
+import { bearerAuth } from "hono/bearer-auth";
+import { invalidateTags } from "./cache";
+
+app.post(
+  "/webhooks/cms",
+  bearerAuth({ token: process.env.CMS_WEBHOOK_TOKEN! }),
+  async (c) => {
+    const { slug } = await c.req.json<{ slug: string }>();
+    // The article, and every list of articles.
+    await invalidateTags([`article:${slug}`, "articles"]);
+    return c.body(null, 204);
+  },
+);
+```
+
+</ForBase>
+<ForBase base="fetch">
+
+```ts
+import { invalidateTags } from "./cache";
+
+if (url.pathname === "/webhooks/cms" && request.method === "POST") {
+  if (
+    request.headers.get("Authorization") !==
+    `Bearer ${process.env.CMS_WEBHOOK_TOKEN}`
+  ) {
+    return new Response("Unauthorized", { status: 401 });
+  }
+  const { slug } = await request.json();
+  // The article, and every list of articles.
+  await invalidateTags([`article:${slug}`, "articles"]);
+  return new Response(null, { status: 204 });
+}
+```
+
+</ForBase>
+
+A tag is any text you like. In this example, the function that fetches a list calls `addCacheTags(["articles"])`. A list
+needs that tag of its own: a new article has no data yet that carries `article:…`, but it does belong in the list.
+
+## Ask once per request
+
+Do several components on a page need the same data? Put `memoizePerRequest()` around it. They then share one result,
+also when that may not be kept:
+
+```ts
+// src/articles.ts
+import { memoizePerRequest } from "trita-js/server";
+import { cacheResult } from "./cache";
+
+// loadArticle() is the function that was inside cacheResult() above.
+export const getArticle = memoizePerRequest(
+  cacheResult(loadArticle, { keyPrefix: "article" }),
+);
+```
+
+## What you can cache
+
+- **Only data that is the same for everyone.** Every visitor shares the cache. For that reason you cannot read the URL,
+  a header or a cookie inside the function: pass what it needs as an argument.
+- **Arguments** are text, numbers, dates, arrays or plain objects. Pass a `URLSearchParams` as `searchParams.toString()`.
+- **Results** are plain data. A `Date`, `Map` or `BigInt` stays what it is, and the instance of a class becomes a plain
+  object. A function or a React element gives an error.
+- **Every call gets a copy**, so you can change a result without changing it for someone else.
+
+## The memory store
+
+By default the data is in the memory of the server, at most 1000 items. When it is full, the item that has gone unused the longest
+goes first. Choose another number with `createMemoryStore()`:
+
+```ts
+import { createCache, createMemoryStore } from "trita-js/server";
+
+export const { cacheResult, invalidateTags } = createCache({
+  store: createMemoryStore({ maxItems: 5000 }),
+});
+```
+
+A restart empties the memory. Does your app run on more than one server or process? Then use
+[a store that they share](/shared-cache-store).

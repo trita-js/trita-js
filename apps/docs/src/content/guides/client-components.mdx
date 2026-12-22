@@ -1,0 +1,116 @@
+import Counter from "@/components/examples/Counter";
+
+export const title = "Client components";
+export const description = "Add state and event handlers, and pass data from the server.";
+
+# Client components
+
+State, event handlers and browser APIs need code in the browser. Start a file with `"use client"`, and its components go
+there:
+
+```tsx
+// src/Counter.tsx
+"use client";
+
+import { useState } from "react";
+
+export default function Counter({ start }: { start: number }) {
+  const [count, setCount] = useState(start);
+  return (
+    <button onClick={() => setCount((count) => count + 1)}>
+      Count: {count}
+    </button>
+  );
+}
+```
+
+A server component uses it as any other component:
+
+```tsx
+<Counter start={3} />
+```
+
+<Counter start={3} />
+
+The server renders it to HTML too, so it is there before the JavaScript is. After that, React makes it work in the
+browser.
+
+## Keep them small
+
+Everything that a client component imports goes to the browser as well. So put `"use client"` on the button, not on
+the page around it.
+
+A client component cannot import a server component, but it can get one as a prop:
+
+```tsx
+// src/Collapsible.tsx
+"use client";
+
+import { useState, type ReactNode } from "react";
+
+export default function Collapsible({ children }: { children: ReactNode }) {
+  const [isOpen, setIsOpen] = useState(false);
+  return (
+    <section>
+      <button onClick={() => setIsOpen((isOpen) => !isOpen)}>
+        {isOpen ? "Less" : "More"}
+      </button>
+      {isOpen && children}
+    </section>
+  );
+}
+```
+
+```tsx
+// in a server component
+<Collapsible>
+  <Comments articleId={article.id} />
+</Collapsible>
+```
+
+`Comments` still runs on the server only.
+
+## What you can pass
+
+Props travel from the server to the browser. Text, numbers, dates, arrays, plain objects, `Map`, `Set`, JSX, promises and
+[server functions](/forms) can. An ordinary function or an instance of a class cannot.
+
+**Everything you pass is in the source of the page.** Pass the fields that the component shows, not the whole user from
+the database.
+
+## Only in the browser
+
+`window` and `localStorage` do not exist on the server. Use them in an event handler or in `useEffect()`:
+
+```tsx
+// src/DraftField.tsx
+"use client";
+
+import { useEffect, useState } from "react";
+
+export default function DraftField() {
+  const [draft, setDraft] = useState("");
+  useEffect(() => setDraft(localStorage.getItem("draft") ?? ""), []);
+  return (
+    <textarea
+      name="text"
+      aria-label="Your message"
+      value={draft}
+      onChange={(event) => {
+        setDraft(event.target.value);
+        localStorage.setItem("draft", event.target.value);
+      }}
+    />
+  );
+}
+```
+
+The first render in the browser must give the same HTML as the server. The time, a random number or the language of the
+browser often differ: React then warns, and renders that part again.
+
+## Good to know
+
+- **Server code stays out of the browser.** The build fails if client code imports `trita-js/server` or a file with
+  [`import "server-only"`](/fetching-data#keep-code-on-the-server).
+- **An environment variable is only in the browser if you ask for it.** Vite passes on `import.meta.env.VITE_…`. Never put a
+  secret in one.

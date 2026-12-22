@@ -1,0 +1,8 @@
+# The build context of the Dockerfile is the root of the repository: this keeps what an image does not
+# need out of it.
+**/node_modules
+**/dist
+.pnpm-store
+.git
+.claude
+**/.env.local
