@@ -10,7 +10,7 @@ import {
   runWithOwnCacheReport,
 } from "../request-scope.ts";
 import { requireArray } from "../require-array.ts";
-import { failSafeStore, storesOfAllCaches, withTimeout } from "./fail-safe-store.ts";
+import { failSafeStore, registerStoreOfCache, withTimeout } from "./fail-safe-store.ts";
 import { createMemoryStore } from "./memory-store.ts";
 import type { CacheStore } from "./store.ts";
 import { createTaggedStore, type CacheHit } from "./tagged-store.ts";
@@ -101,9 +101,8 @@ export function createCache({
   readWriteTimeoutMilliseconds = 500,
   invalidateTagsTimeoutMilliseconds = 5000,
 }: CreateCacheOptions = {}): ResultCache {
-  const taggedStore = createTaggedStore(ownStore);
-  const store = failSafeStore(taggedStore, readWriteTimeoutMilliseconds);
-  storesOfAllCaches.add(store);
+  const store = failSafeStore(createTaggedStore(ownStore), readWriteTimeoutMilliseconds);
+  registerStoreOfCache(store);
 
   /** Per process: with three servers the same data can still be fetched three times at once. */
   const pendingMissesByKey = new Map<string, Promise<LoadedItem>>();
@@ -196,8 +195,7 @@ export function createCache({
     // Sorted: two invalidations at once that write rows in another order can lock each other out in a database.
     const uniqueTags = [...new Set(tags)].filter(Boolean).sort();
     if (!uniqueTags.length) return;
-    // Not the fail-safe store: the caller must notice an invalidation that failed.
-    await withTimeout(taggedStore.invalidateTags(uniqueTags), invalidateTagsTimeoutMilliseconds, "invalidateTags");
+    await withTimeout(store.invalidateTags(uniqueTags), invalidateTagsTimeoutMilliseconds, "invalidateTags");
   }
 
   return { cacheResult, invalidateTags };

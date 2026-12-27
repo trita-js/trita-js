@@ -1,7 +1,7 @@
 import type { ReactElement } from "react";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { renderToReadableStream } from "@vitejs/plugin-rsc/rsc/server";
-import { createRenderErrorDigest, type PageSettings, type RenderErrorMeaning } from "./client/shared-with-server.ts";
+import { createRenderErrorDigest, readErrorDigest, type PageSettings, type RenderErrorMeaning } from "./client/shared-with-server.ts";
 import { noteCspSource, cspHashOfText } from "./csp.ts";
 import { reportServerError } from "./error-reporter.ts";
 import { getCurrentRequestScope, isPageForSharedCache, type RequestScope } from "./request-scope.ts";
@@ -20,11 +20,6 @@ export const collectRenderErrors = <Result,>(errorsByDigest: Map<string, unknown
 /** For every render except the page itself: useId() counts from 0 per render, so the ids would clash. */
 export const createIdentifierPrefixForRender = (): string => `${crypto.randomUUID().slice(0, 13)}-`;
 
-function getDigest(error: unknown): string | undefined {
-  const digest = (error as { digest?: unknown })?.digest;
-  return typeof digest === "string" ? digest : undefined;
-}
-
 function describeRenderError(error: unknown): RenderErrorMeaning | undefined {
   if (error instanceof NotFoundSignal) return { kind: "not-found" };
   const location = error instanceof ResponseSignal ? getRedirectLocation(error.response) : undefined;
@@ -35,7 +30,7 @@ function describeRenderError(error: unknown): RenderErrorMeaning | undefined {
 export function registerRenderError(error: unknown): string | undefined {
   const errorsByDigest = renderErrorsByDigest.getStore();
   if (!errorsByDigest) return undefined;
-  const knownDigest = getDigest(error);
+  const knownDigest = readErrorDigest(error);
   if (knownDigest && errorsByDigest.has(knownDigest)) return knownDigest; // already registered
   const digest = createRenderErrorDigest(errorsByDigest.size, describeRenderError(error));
   errorsByDigest.set(digest, error);
@@ -137,7 +132,7 @@ export async function renderToHtmlStream(
     }));
   } catch (error) {
     if (options.request.signal.aborted) throw options.request.signal.reason;
-    const digest = getDigest(error);
+    const digest = readErrorDigest(error);
     const shellError = (digest && errorsByDigest.get(digest)) || error;
     for (const otherError of new Set(errorsBeforeShell)) {
       if (otherError !== shellError && !isSignal(otherError)) reportServerError(otherError, { request: options.request, didRequestFail: true });

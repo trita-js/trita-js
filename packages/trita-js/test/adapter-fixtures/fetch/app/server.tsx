@@ -55,6 +55,7 @@ async function route(request: Request): Promise<Response> {
   if (isGetOrHead && pathname === "/broken-part") return renderHtmlResponse(request, <pages.BrokenPartPage />);
   if (isGetOrHead && pathname === "/broken-client-component") return renderHtmlResponse(request, <pages.BrokenClientComponentPage where="shell" />);
   if (isGetOrHead && pathname === "/broken-client-component-part") return renderHtmlResponse(request, <pages.BrokenClientComponentPage where="suspense" />);
+  if (isGetOrHead && pathname in pages.pagesThatBreakReact) return renderHtmlResponse(request, pages.pagesThatBreakReact[pathname]!);
   if (isGetOrHead && pathname === "/broken-error-page") return renderHtmlResponse(request, <pages.PageWithBrokenErrorPage />);
   if (isGetOrHead && pathname === "/redirect") return renderHtmlResponse(request, <pages.RedirectingPage />);
   if (isGetOrHead && pathname === "/upstream-error") pages.throwUpstreamError();

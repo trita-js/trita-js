@@ -1,6 +1,6 @@
 import { getCurrentRequestScope, type CacheReport } from "../request-scope.ts";
 import { formatCacheControl, type CacheControlDirectives } from "./cache-control.ts";
-import { storesOfAllCaches } from "./fail-safe-store.ts";
+import { getStoresOfAllCaches } from "./fail-safe-store.ts";
 import { LONGEST_LIFETIME_SECONDS } from "./tagged-store.ts";
 
 /** What this request reported about caching: tags, lifetime and the request headers it read. A read-only copy. */
@@ -118,7 +118,7 @@ export async function noteRenderStart(): Promise<void> {
   const report = getCurrentRequestScope()?.cacheReport;
   if (!report || report.renderStartTimesByStore) return;
   report.renderStartTimesByStore = new Map(
-    await Promise.all([...storesOfAllCaches].map(async (store) => [store, await store.currentTimeMilliseconds()] as const)),
+    await Promise.all(getStoresOfAllCaches().map(async (store) => [store, await store.currentTimeMilliseconds()] as const)),
   );
 }
 

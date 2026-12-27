@@ -21,14 +21,17 @@ let requests: { body: unknown; answer: (response: Response) => void; fail: () =>
 
 const nextTurn = () => new Promise((resolve) => setTimeout(resolve, 5));
 
+const browserLocation = { href: "https://example.com/list?page=2#top", assign: vi.fn(), reload: vi.fn() };
+
 beforeEach(async () => {
+  vi.clearAllMocks();
   requests = [];
   vi.stubGlobal("fetch", (_url: string, { body }: { body: string }) =>
     new Promise<Response>((answer, reject) => requests.push({ body: JSON.parse(body), answer, fail: () => reject(new Error("offline")) })),
   );
   vi.stubGlobal("document", { baseURI: "https://example.com/" });
   vi.stubGlobal("addEventListener", () => {});
-  vi.stubGlobal("window", { location: { assign: vi.fn() } });
+  vi.stubGlobal("window", { location: browserLocation });
   vi.resetModules();
   await import("../src/client/call-server-function.ts");
 });
@@ -62,7 +65,7 @@ test("a call that fails does not hold up the next one", async () => {
   expect((await results).map(({ status }) => status)).toEqual(["rejected", "rejected", "rejected", "fulfilled"]);
 });
 
-// The page can stay: for a redirect to a download, or to another #hash.
+// The page can stay: for a redirect to a download.
 test("a redirect does not hold up the next call, and stays pending itself", async () => {
   let isSettled = false;
   void call("leave", []).finally(() => (isSettled = true));
@@ -73,4 +76,19 @@ test("a redirect does not hold up the next call, and stays pending itself", asyn
   requests[1]!.answer(Response.json("done"));
   expect(await next).toBe("done");
   expect(isSettled).toBe(false);
+});
+
+test.each([
+  ["/list?page=2#comments", 1],
+  ["/list?page=2#top", 1],
+  ["/list?page=2", 0],
+  ["/list?page=3#comments", 0],
+  ["/other#top", 0],
+])("a redirect to %s loads the page again when the browser would only scroll", async (location, reloads) => {
+  void call("leave", []);
+  await nextTurn();
+  requests[0]!.answer(new Response(null, { status: 204, headers: { "x-trita-redirect": location } }));
+  await nextTurn();
+  expect(browserLocation.assign).toHaveBeenCalledExactlyOnceWith(new URL(location, "https://example.com/"));
+  expect(browserLocation.reload).toHaveBeenCalledTimes(reloads);
 });

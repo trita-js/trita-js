@@ -60,6 +60,16 @@ export const SERVER_FUNCTION_REDIRECT_HEADER = "x-trita-redirect";
 /** The browser only gets the digest of an error, so that carries the meaning. A digest is public. */
 export type RenderErrorMeaning = { kind: "not-found" } | { kind: "redirect"; location: string };
 
+/** An app can throw anything, also a value that throws again when it is read. In onError, React would then give up the whole page. */
+export function readErrorDigest(error: unknown): string | undefined {
+  try {
+    const digest = (error as { digest?: unknown } | null | undefined)?.digest;
+    return typeof digest === "string" ? digest : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** `trita-3`, `trita-3;not-found` or `trita-3;redirect;/login`. */
 export function createRenderErrorDigest(number: number, meaning: RenderErrorMeaning | undefined): string {
   const digest = `trita-${number}`;

@@ -6,6 +6,7 @@ import {
   PAGE_PAYLOAD_GLOBAL,
   PAGE_SETTINGS_ELEMENT_ID,
   PAGE_SETTINGS_GLOBAL,
+  readErrorDigest,
   readPagePayloadPiece,
   readRenderErrorMeaning,
   type PagePayloadPiece,
@@ -49,7 +50,7 @@ let isRedirecting = false;
 
 /** For a part that streamed after the status was sent. Returns whether the error was a notFound() or redirect(). */
 function handleRenderErrorMeaning(error: unknown): boolean {
-  const meaning = readRenderErrorMeaning((error as { digest?: unknown } | null)?.digest);
+  const meaning = readRenderErrorMeaning(readErrorDigest(error));
   if (!meaning) return false;
   if (meaning.kind === "redirect") {
     const target = readRedirectTarget(meaning.location, document.baseURI);

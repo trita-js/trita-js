@@ -21,7 +21,7 @@ function warnAtMostEveryTenSeconds(operationName: string, error: unknown) {
 
 /**
  * A store that fails or is slow must never break a request: a read becomes a miss, and the check for invalidated tags
- * says yes. Without invalidateTags(): an error there must reach the caller.
+ * says yes. Only invalidateTags() still fails: the caller must notice that.
  */
 export function failSafeStore(store: TaggedStore, timeoutMilliseconds: number) {
   const tryOrFallback = async <Result>(operationName: string, operation: () => Promise<Result>, fallback: Result): Promise<Result> => {
@@ -33,6 +33,7 @@ export function failSafeStore(store: TaggedStore, timeoutMilliseconds: number) {
     }
   };
   return {
+    invalidateTags: (tags: string[]) => store.invalidateTags(tags),
     get: (key: string) =>
       tryOrFallback<{ hit?: CacheHit; storeTimeMilliseconds?: number }>("get", () => store.get(key), {}),
     set: (key: string, item: CacheItem, maxAgeSeconds: number, createdAtMilliseconds: number) =>
@@ -46,5 +47,18 @@ export function failSafeStore(store: TaggedStore, timeoutMilliseconds: number) {
 
 export type FailSafeStore = ReturnType<typeof failSafeStore>;
 
+/** Weak: in dev, every edit of the module with createCache() makes a new cache, and nobody uses the old one anymore. */
+const referencesToStores = new Set<WeakRef<FailSafeStore>>();
+
+export function registerStoreOfCache(store: FailSafeStore): void {
+  referencesToStores.add(new WeakRef(store));
+}
+
 /** Trita.js does not know in which cache a tag from addCacheTags() is invalidated, so it asks them all. */
-export const storesOfAllCaches = new Set<FailSafeStore>();
+export function getStoresOfAllCaches(): FailSafeStore[] {
+  return [...referencesToStores].flatMap((reference) => {
+    const store = reference.deref();
+    if (!store) referencesToStores.delete(reference);
+    return store ?? [];
+  });
+}

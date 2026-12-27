@@ -1,3 +1,5 @@
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { Hono, type Context } from "hono";
 import { describe, expect, test, vi } from "vitest";
 import { createCache } from "../src/cache/result-cache.ts";
@@ -443,6 +445,25 @@ test("tags and header names as text instead of an array: a clear error, not a ta
   await expect(createCache().invalidateTags(text)).rejects.toThrow('invalidateTags takes an array, such as invalidateTags(["news"])');
   expect(() => addCacheTags(text)).toThrow("addCacheTags takes an array");
   expect(() => addVaryHeaders(text)).toThrow("addVaryHeaders takes an array");
+});
+
+test("a cache that nobody uses anymore is no longer asked for its time", async () => {
+  setFlagsFromString("--expose-gc");
+  const collectGarbage = runInNewContext("gc") as () => void;
+  const { app, cacheResult } = setup();
+  app.get("/", async (c) => c.text(await cacheResult(async () => "x", { keyPrefix: "x" })()));
+  const getTime = vi.fn(async () => Date.now());
+  let unusedCache: ReturnType<typeof createCache> | undefined = createCache({ store: { ...createMemoryStore(), getTime } });
+  await get(app, "/");
+  expect(getTime).toHaveBeenCalled();
+  expect(unusedCache).toBeDefined();
+  unusedCache = undefined;
+  await vi.waitFor(async () => {
+    collectGarbage();
+    getTime.mockClear();
+    await get(app, "/");
+    expect(getTime).not.toHaveBeenCalled();
+  });
 });
 
 describe("a store that fails", () => {

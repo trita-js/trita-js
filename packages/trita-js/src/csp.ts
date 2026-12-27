@@ -190,9 +190,34 @@ const pathsWarnedAboutMissingCspSources = new Set<string>();
 const directivesThatDecide = (directive: CspDirectiveName) =>
   [ELEMENT_VARIANTS[directive], directive, ...(FALLBACKS[directive] ?? [])].filter((name) => name !== undefined);
 
+/** CSP 3, "scheme-part matches": a source also allows the secure variant of its scheme. */
+const SCHEMES_ALLOWED_BY: Record<string, readonly string[]> = {
+  http: ["http", "https"],
+  ws: ["ws", "wss", "http", "https"],
+  wss: ["wss", "https"],
+};
+
+/** CSP 3, "Does url match expression in origin?". Without a scheme it is that of the page, which is not known here: then every scheme counts. */
+function doesCspSourceAllowUrl(allowed: string, url: URL): boolean {
+  if (allowed === "*") return true;
+  const parts = /^(?:([a-z][a-z0-9+.-]*):(?:\/\/|$))?(?:(\*|(?:\*\.)?[^:/*']+)(?::(\d+|\*))?(\/.*)?)?$/i.exec(allowed);
+  if (!parts) return false;
+  const [, scheme, host, port, pathname] = parts;
+  const urlScheme = url.protocol.slice(0, -1);
+  if (scheme && !(SCHEMES_ALLOWED_BY[scheme.toLowerCase()] ?? [scheme.toLowerCase()]).includes(urlScheme)) return false;
+  if (!host) return true;
+  const isHostAllowed = host.startsWith("*") ? url.hostname.endsWith(host.slice(1).toLowerCase()) : url.hostname === host.toLowerCase();
+  const urlPort = url.port || (["https", "wss"].includes(urlScheme) ? "443" : "80");
+  const isPortAllowed = port === undefined ? url.port === "" : port === "*" || port === urlPort;
+  const isPathAllowed = !pathname || pathname === "/" || (pathname.endsWith("/") ? url.pathname.startsWith(pathname) : url.pathname === pathname);
+  return isHostAllowed && isPortAllowed && isPathAllowed;
+}
+
 function isCspSourceAllowed(allowedSources: readonly string[], source: string): boolean {
-  if (source.startsWith("'sha") && isUnsafeInlineInEffect(allowedSources)) return true;
-  return allowedSources.some((allowed) => source.startsWith(allowed) || (allowed === "*" && !source.startsWith("'sha")));
+  if (allowedSources.includes(source)) return true;
+  if (source.startsWith("'sha")) return isUnsafeInlineInEffect(allowedSources);
+  const url = URL.parse(source);
+  return url ? allowedSources.some((allowed) => doesCspSourceAllowUrl(allowed, url)) : allowedSources.includes("*");
 }
 
 /** In dev, for setCspHeaders: the page would be blocked in production. */
