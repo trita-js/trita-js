@@ -40,7 +40,24 @@ jobs:
       - name: Build the examples
         run: pnpm --filter "./examples/*" build
 
-  # The other job uses the TypeScript in src/. This one installs the package as npm would get it.
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+      - name: Install pnpm, the version of packageManager
+        run: npm install -g "$(node -p "require('./package.json').packageManager")"
+      - name: Install the dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Install the browser
+        run: pnpm --filter trita-js exec playwright install --with-deps --only-shell chromium
+      - name: Test in the browser
+        run: pnpm --filter trita-js test:browser
+
+  # The other jobs use the TypeScript in src/. This one installs the package as npm would get it.
   packed-package:
     runs-on: ubuntu-latest
     timeout-minutes: 15

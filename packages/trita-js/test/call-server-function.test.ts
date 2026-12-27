@@ -31,6 +31,7 @@ beforeEach(async () => {
   );
   vi.stubGlobal("document", { baseURI: "https://example.com/" });
   vi.stubGlobal("addEventListener", () => {});
+  vi.stubGlobal("requestAnimationFrame", (callback: () => void) => callback());
   vi.stubGlobal("window", { location: browserLocation });
   vi.resetModules();
   await import("../src/client/call-server-function.ts");

@@ -147,8 +147,15 @@ Caddyfile              the local names: dev-docs.localhost and the rest
 ## The tests
 
 ```bash
-pnpm --filter trita-js test      # the framework: units, the two adapters, and an integration test with a real build
-pnpm --filter docs test          # the docs: build, start, all links and anchors, and the search
+pnpm --filter trita-js test          # the framework: units, the two adapters, and an integration test with a real build
+pnpm --filter trita-js test:browser  # the framework in a real browser
+pnpm --filter docs test              # the docs: build, start, all links and anchors, and the search
+```
+
+The browser tests need the Chromium of Playwright. Download it once, and again after an upgrade of Playwright:
+
+```bash
+pnpm --filter trita-js exec playwright install --only-shell chromium
 ```
 
 The tests of the framework are in `packages/trita-js/test/`:
@@ -158,10 +165,11 @@ The tests of the framework are in `packages/trita-js/test/`:
 - **`integration.test.ts`** does that for one app with every kind of route. It is the contract with React and
   `@vitejs/plugin-rsc`: run it after every upgrade of the catalog. It starts a new server each time, because the first
   request to a cold server can fail where later ones do not.
+- **`browser.browser-test.ts`** opens the app in `test/browser-fixture/` in Chromium: hydration, streaming, a policy that
+  the browser enforces, and forms with and without JavaScript. Only for what HTTP cannot show. `pnpm test` skips it.
 - **The other files** test one part each, without a build.
 
-Not tested: what happens in the browser (hydration, and the call of a server function), and the dev server. Check those by
-hand when you change them.
+Not tested: other browsers, and the dev server. Check those by hand when you change something for them.
 
 The examples have no tests of their own; the CI builds them.
 

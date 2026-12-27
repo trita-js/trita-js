@@ -2,9 +2,8 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { readdirSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { createBuilder } from "vite";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
-import { trita } from "../src/vite.ts";
+import { buildForProduction } from "./production-server.ts";
 
 /**
  * The whole contract with React and @vitejs/plugin-rsc: a production build of test/fixture, started
@@ -20,29 +19,7 @@ const BUILD_ID = "integration";
 const ENCRYPTION_KEY_VARIABLE = "TRITA_TEST_ENCRYPTION_KEY";
 const ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64");
 
-beforeAll(async () => {
-  rmSync(path.join(root, "dist"), { recursive: true, force: true });
-  // Like `vite build`: NODE_ENV production. Vitest sets "test", and then JSX becomes development JSX
-  // (jsxDEV), which the production runtime of React does not have.
-  const env = { NODE_ENV: process.env.NODE_ENV, TRITA_BUILD_ID: process.env.TRITA_BUILD_ID };
-  process.env.NODE_ENV = "production";
-  process.env.TRITA_BUILD_ID = BUILD_ID;
-  try {
-    const builder = await createBuilder({
-      root,
-      mode: "production",
-      configFile: false,
-      logLevel: "error",
-      plugins: [trita({ appModule: "app/server.tsx", productionServerModule: "app/production-server.ts" })],
-    });
-    await builder.buildApp();
-  } finally {
-    for (const [key, value] of Object.entries(env)) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-    }
-  }
-}, 120_000);
+beforeAll(() => buildForProduction(root, BUILD_ID), 120_000);
 
 const servers = new Set<ChildProcess>();
 
