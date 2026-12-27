@@ -4,6 +4,8 @@ import { createCache } from "../src/cache/result-cache.ts";
 import { createMemoryStore } from "../src/cache/memory-store.ts";
 import { getCacheReport, varyFromReport, cacheControlFromReport, setDefaultCacheHeaders, type CacheReportSnapshot, type SetCacheHeaders } from "../src/cache/cache-headers.ts";
 import { formatCacheControl, parseCacheControl } from "../src/cache/cache-control.ts";
+import { warnAboutCacheReportWithoutHeader } from "../src/cache/cache-header-contradictions.ts";
+import { startHttpCacheHeaders } from "../src/cache/http-cache-headers.ts";
 import { httpCacheHeaders } from "../src/adapters/hono/http-cache-headers.ts";
 import { requestScope } from "../src/adapters/hono/request-scope.ts";
 import { addVaryHeaders, getRequestHeader } from "../src/request-headers.ts";
@@ -305,5 +307,44 @@ describe("httpCacheHeaders({ setCacheHeaders })", () => {
     const app = appWith((report, { headers }) => headers.set("Cache-Control", formatCacheControl(cacheControlFromReport(report))));
     app.get("/", (c) => (limitCacheLifetime({ maxAgeSeconds: 60 }), c.header("cache-control", "private"), c.text("x")));
     expect((await app.request("/")).headers.get("cache-control")).toBe("private, no-store");
+  });
+});
+
+describe("warnAboutCacheReportWithoutHeader()", () => {
+  const checkAfter = (request: Request, report: () => void, handlerHeaders?: HeadersInit) =>
+    runInRequestScope(request, () => {
+      report();
+      warnAboutCacheReportWithoutHeader(getCurrentRequestScope()!, new Headers(handlerHeaders));
+    });
+
+  test("a report without httpCacheHeaders() and without a Cache-Control of the handler: a warning in dev, once per path", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    checkAfter(new Request("https://example.com/account"), reportCachePrivate);
+    checkAfter(new Request("https://example.com/account?tab=orders"), reportCachePrivate);
+    checkAfter(new Request("https://example.com/code", { method: "HEAD" }), reportCacheNoStore);
+    expect(warn.mock.calls.map(([message]) => String(message))).toEqual([
+      expect.stringContaining("/account: reportCachePrivate() without httpCacheHeaders()"),
+      expect.stringContaining("/code: reportCacheNoStore() without httpCacheHeaders()"),
+    ]);
+  });
+
+  test("not under httpCacheHeaders(), and not for the error page after its handler threw", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await runInRequestScope(new Request("https://example.com/under"), async () => {
+      const inProgress = await startHttpCacheHeaders();
+      reportCachePrivate();
+      warnAboutCacheReportWithoutHeader(getCurrentRequestScope()!, new Headers());
+      inProgress.abandon();
+      warnAboutCacheReportWithoutHeader(getCurrentRequestScope()!, new Headers());
+    });
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  test("not with a Cache-Control of the handler, for a POST, or without a report", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    checkAfter(new Request("https://example.com/own"), reportCacheNoStore, { "Cache-Control": "private, no-store" });
+    checkAfter(new Request("https://example.com/form", { method: "POST" }), reportCacheNoStore);
+    checkAfter(new Request("https://example.com/article"), () => limitCacheLifetime({ maxAgeSeconds: 60 }));
+    expect(warn).not.toHaveBeenCalled();
   });
 });

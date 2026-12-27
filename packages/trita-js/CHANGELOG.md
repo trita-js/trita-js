@@ -3,6 +3,10 @@
 What changes for an app that uses `trita-js`. Before 1.0, a minor version (0.2.0) may break an app; a patch version
 (0.1.1) does not.
 
+## Unreleased
+
+- In dev, a warning when a page calls `reportCachePrivate()` or `reportCacheNoStore()` on a route without `httpCacheHeaders()`: its response then gets no `Cache-Control`.
+
 ## 0.1.1
 
 - With Hono, a visitor who leaves before the page arrives no longer counts as an error: it does not go to `console.error()` or your error reporter.
