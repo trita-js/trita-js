@@ -38,7 +38,8 @@ function metaForStreamedRenderError(meaning: RenderErrorMeaning, pageUrl: string
 
 /**
  * React writes one flush as several pieces. If they are decoded one by one, React renders HTML in between, with only a
- * part of the children of a client component.
+ * part of the children of a client component. The next tick comes after all pieces of the flush, and before a timer: a
+ * later wait delays the shell of the first page, until a part that makes the page personal is ready.
  */
 function joinPiecesOfOneFlush(stream: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> {
   const reader = stream.getReader();
@@ -50,7 +51,7 @@ function joinPiecesOfOneFlush(stream: ReadableStream<Uint8Array>): ReadableStrea
       while (piece && !piece.done) {
         pieces.push(piece.value);
         nextPiece = reader.read();
-        piece = await Promise.race([nextPiece, new Promise<undefined>((resolve) => setImmediate(resolve, undefined))]);
+        piece = await Promise.race([nextPiece, new Promise<undefined>((resolve) => process.nextTick(resolve, undefined))]);
       }
       if (pieces.length > 0) controller.enqueue(Buffer.concat(pieces));
       if (piece?.done) controller.close();
