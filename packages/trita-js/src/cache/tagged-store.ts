@@ -48,23 +48,26 @@ function readStoredItem(bytes: Uint8Array): StoredItem | undefined {
  * for it started. That is checked on every read, so writing needs no check: an outdated item is a miss.
  */
 export function createTaggedStore(store: CacheStore) {
-  let isPrepared: Promise<unknown> | undefined;
+  let isPrepared = false;
+  /** Only while it runs: in Node 22 a promise keeps the request that made it, with everything in it. */
+  let pendingPreparation: Promise<void> | undefined;
 
   const noteCompleteSinceNow = async () =>
     store.setTagInvalidationTime([COMPLETE_SINCE_TAG], COMPLETE_SINCE_OFFSET + (await store.getTime()), LONGEST_LIFETIME_SECONDS);
 
   /** Before the first time is read: otherwise the first data in a new store would be older than its invalidation times. */
-  const prepare = () =>
-    (isPrepared ??= store
-      .getTagInvalidationTimes([COMPLETE_SINCE_TAG])
-      .then(([completeSince]) => (completeSince === undefined ? noteCompleteSinceNow() : undefined))
-      .catch((error: unknown) => {
-        isPrepared = undefined;
-        throw error;
-      }));
+  const prepare = async () => {
+    const [completeSince] = await store.getTagInvalidationTimes([COMPLETE_SINCE_TAG]);
+    if (completeSince === undefined) await noteCompleteSinceNow();
+    isPrepared = true;
+  };
 
   const currentTimeMilliseconds = async (): Promise<number> => {
-    await prepare();
+    if (!isPrepared) {
+      await (pendingPreparation ??= prepare().finally(() => {
+        pendingPreparation = undefined;
+      }));
+    }
     return store.getTime();
   };
 

@@ -452,17 +452,21 @@ test("a cache that nobody uses anymore is no longer asked for its time", async (
   const collectGarbage = runInNewContext("gc") as () => void;
   const { app, cacheResult } = setup();
   app.get("/", async (c) => c.text(await cacheResult(async () => "x", { keyPrefix: "x" })()));
-  const getTime = vi.fn(async () => Date.now());
-  let unusedCache: ReturnType<typeof createCache> | undefined = createCache({ store: { ...createMemoryStore(), getTime } });
+  let timesAsked = 0;
+  // Not a vi.fn(): that keeps every promise it returned, and in Node 22 a promise keeps the request that made it.
+  const getTime = async () => {
+    timesAsked++;
+    return Date.now();
+  };
+  const cachesInUse = new Set([createCache({ store: { ...createMemoryStore(), getTime } })]);
   await get(app, "/");
-  expect(getTime).toHaveBeenCalled();
-  expect(unusedCache).toBeDefined();
-  unusedCache = undefined;
+  expect(timesAsked).toBeGreaterThan(0);
+  cachesInUse.clear();
   await vi.waitFor(async () => {
     collectGarbage();
-    getTime.mockClear();
+    timesAsked = 0;
     await get(app, "/");
-    expect(getTime).not.toHaveBeenCalled();
+    expect(timesAsked).toBe(0);
   });
 });
 
