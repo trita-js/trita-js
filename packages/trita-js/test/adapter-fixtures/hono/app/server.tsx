@@ -117,6 +117,7 @@ app.get("/streamed/large", (c) => renderHtmlResponse(c, <pages.LargePage />));
 app.get("/large-part", (c) => renderHtmlResponse(c, <pages.LargePartPage />));
 for (const path of ["/binary-prop", "/streamed/binary-prop"]) app.get(path, (c) => renderHtmlResponse(c, <pages.BinaryPropPage />));
 app.get("/streamed/slow-logging", (c) => renderHtmlResponse(c, <pages.SlowLoggingPage />));
+app.get("/slow-shell", (c) => renderHtmlResponse(c, <pages.SlowShellPage />));
 app.get("/headers-then-from-request", (c) => {
   c.header("Cache-Control", "public, s-maxage=3600");
   c.status(201);
