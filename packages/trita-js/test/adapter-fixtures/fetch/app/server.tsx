@@ -98,6 +98,9 @@ async function route(request: Request): Promise<Response> {
   if (isGetOrHead && pathname === "/streamed/large") return renderHtmlResponse(request, <pages.LargePage />);
   if (isGetOrHead && pathname === "/large-part") return renderHtmlResponse(request, <pages.LargePartPage />);
   if (isGetOrHead && (pathname === "/binary-prop" || pathname === "/streamed/binary-prop")) return renderHtmlResponse(request, <pages.BinaryPropPage />);
+  if (isGetOrHead && (pathname === "/collection" || pathname === "/streamed/collection")) {
+    return renderHtmlResponse(request, <pages.CollectionPage where={new URL(request.url).searchParams.get("where")} />);
+  }
   if (pathname === "/streamed/slow-logging") return renderHtmlResponse(request, <pages.SlowLoggingPage />);
   if (isGetOrHead && pathname === "/slow-shell") return renderHtmlResponse(request, <pages.SlowShellPage />);
   if (pathname === "/headers-then-broken") {

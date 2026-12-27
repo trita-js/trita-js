@@ -37,6 +37,30 @@ function metaForStreamedRenderError(meaning: RenderErrorMeaning, pageUrl: string
 }
 
 /**
+ * React writes one flush as several pieces. If they are decoded one by one, React renders HTML in between, with only a
+ * part of the children of a client component. The next tick comes after all pieces of the flush, and before a timer: a
+ * later wait delays the shell of the first page, until a part that makes the page personal is ready.
+ */
+function joinPiecesOfOneFlush(stream: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> {
+  const reader = stream.getReader();
+  let nextPiece: ReturnType<typeof reader.read> | undefined;
+  return new ReadableStream({
+    async pull(controller) {
+      const pieces: Uint8Array[] = [];
+      let piece: Awaited<typeof nextPiece> = await (nextPiece ?? reader.read());
+      while (piece && !piece.done) {
+        pieces.push(piece.value);
+        nextPiece = reader.read();
+        piece = await Promise.race([nextPiece, new Promise<undefined>((resolve) => process.nextTick(resolve, undefined))]);
+      }
+      if (pieces.length > 0) controller.enqueue(Buffer.concat(pieces));
+      if (piece?.done) controller.close();
+    },
+    cancel: (reason) => reader.cancel(reason),
+  });
+}
+
+/**
  * The RSC stream of a page as HTML, with a copy of that stream in it for the browser to hydrate from. Resolves once
  * the shell is there, and rejects if the shell fails.
  */
@@ -67,7 +91,7 @@ export function renderHtml(
   let tree: Promise<ReactNode> | undefined;
   function Root() {
     // Inside the render, so that the modulepreload hints for client components end up in the HTML.
-    tree ??= createFromReadableStream<ReactNode>(rscStream);
+    tree ??= createFromReadableStream<ReactNode>(joinPiecesOfOneFlush(rscStream));
     return use(tree);
   }
   // The same tree as in hydrateDocument(), so that useId() gives the same ids.

@@ -51,6 +51,24 @@ describe("server code that a client component imports", () => {
   });
 });
 
+test("the dev server renders server components with the Node build of React, and prepares it at the start", async () => {
+  const server = await createServer({
+    root,
+    configFile: false,
+    logLevel: "silent",
+    server: { middlewareMode: true, ws: false, watch: null },
+    plugins: [trita({ appModule: "app/server.tsx", productionServerModule: "app/production-server.ts" })],
+  });
+  try {
+    const { rsc } = server.environments;
+    const resolved = await rsc!.pluginContainer.resolveId("@vitejs/plugin-rsc/vendor/react-server-dom/server.edge", `${root}/app/server.tsx`);
+    expect(resolved?.id).toContain("react-server-dom-webpack_server__node.js");
+    expect(rsc!.config.optimizeDeps.include).toContain("trita-js > react-server-dom-webpack/server.node");
+  } finally {
+    await server.close();
+  }
+});
+
 describe("the scan for dependencies of the dev server", () => {
   test("reads a client component that imports a server function, and the check still works after it", async () => {
     const errors: string[] = [];
