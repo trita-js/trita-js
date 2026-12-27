@@ -165,6 +165,10 @@ hand when you change them.
 
 The examples have no tests of their own; the CI builds them.
 
+All of this uses `src/`. `pnpm --filter trita-js test:packed` tests the package as it is published: it packs it, installs it
+with npm in a copy of both hello examples outside the workspace, checks the types, builds, and requests a page. The CI
+runs it too. Run it when you change `exports`, `files`, the dependencies or the build of the package.
+
 ## The docs
 
 - **Adding a page**: an `.mdx` in `apps/docs/src/content/` with `export const title` and

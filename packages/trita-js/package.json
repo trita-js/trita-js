@@ -85,7 +85,8 @@
     "build": "rm -rf dist && tsc -p tsconfig.build.json",
     "prepack": "node scripts/require-pnpm.js && pnpm build",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:packed": "node scripts/test-packed-package.js"
   },
   "dependencies": {
     "@vitejs/plugin-rsc": "catalog:",
