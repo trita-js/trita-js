@@ -1,6 +1,6 @@
 {
   "name": "trita-js",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "license": "MIT",
   "type": "module",
   "description": "Fullstack React on the platform: server components, one React tree per page, a cache with tags. On Hono or a plain fetch handler.",
