@@ -3,7 +3,7 @@
 What changes for an app that uses `trita-js`. Before 1.0, a minor version (0.2.0) may break an app; a patch version
 (0.1.1) does not.
 
-## Unreleased
+## 0.1.3
 
 - A `redirect()` in a server function to the current address with a `#…` ends at that anchor. In 0.1.2 the page loaded again, but stayed where the visitor was.
 
