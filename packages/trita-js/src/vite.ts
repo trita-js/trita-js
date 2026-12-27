@@ -41,6 +41,12 @@ export interface TritaPluginOptions {
   productionServerModule: string;
 }
 
+/**
+ * plugin-rsc renders server components with the edge build of React, which starts every step with setTimeout(). In Node
+ * that waits at least a millisecond; the Node build uses setImmediate().
+ */
+const withNodeBuildOfReact = (moduleName: string) => moduleName.replace(/(react-server-dom(?:-webpack)?\/server)\.edge$/, "$1.node");
+
 const generateEncryptionKey = () => randomBytes(32).toString("base64");
 
 function frameworkPlugin(options: TritaPluginOptions): Plugin {
@@ -83,9 +89,9 @@ function frameworkPlugin(options: TritaPluginOptions): Plugin {
       if (!include) return;
       environmentConfig.optimizeDeps!.include = [
         ...new Set(
-          include.map((dependency) =>
-            dependency.startsWith("react-server-dom-webpack/") ? `${PACKAGE_NAME} > ${dependency}` : dependency,
-          ),
+          include
+            .map(withNodeBuildOfReact)
+            .map((dependency) => (dependency.startsWith("react-server-dom-webpack/") ? `${PACKAGE_NAME} > ${dependency}` : dependency)),
         ),
       ];
     },
@@ -159,7 +165,8 @@ function frameworkPlugin(options: TritaPluginOptions): Plugin {
         return null; // otherwise resolve normally
       }
 
-      return null;
+      const nodeBuild = withNodeBuildOfReact(source);
+      return nodeBuild === source ? null : this.resolve(nodeBuild, importer, { ...resolveOptions, skipSelf: true });
     },
 
     load(moduleId) {

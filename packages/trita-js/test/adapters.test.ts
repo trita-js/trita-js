@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { rmSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createBuilder } from "vite";
@@ -104,6 +104,14 @@ describe.each(ADAPTERS)("adapter %s", (adapter) => {
         ...headers,
       },
     });
+
+  test("server components render with the Node build of React only", () => {
+    const directory = path.join(root, "dist/rsc");
+    const buildsOfReact = readdirSync(directory, { recursive: true, encoding: "utf8" })
+      .filter((file) => file.endsWith(".js"))
+      .flatMap((file) => readFileSync(path.join(directory, file), "utf8").match(/react-server-dom-webpack-server\.\w+/g) ?? []);
+    expect([...new Set(buildsOfReact)]).toEqual(["react-server-dom-webpack-server.node"]);
+  });
 
   test("a page without a policy: HTML with a client component, getRequestUrl() on both sides, useUrl(), and the slow part comes later in the stream", async () => {
     const response = await get("/streamed/");
