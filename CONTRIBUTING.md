@@ -1,7 +1,7 @@
 # Contributing
 
 An idea or a bug: open an issue first, so that we can agree on the approach before you write code. For a bug, a small
-app or a failing test helps most.
+app or a failing test helps most. A vulnerability is the exception: [report it privately](SECURITY.md).
 
 ## Running it
 
