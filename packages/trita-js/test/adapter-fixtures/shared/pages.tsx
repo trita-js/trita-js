@@ -20,6 +20,7 @@ import {
 import { getRequestUrl } from "trita-js/url";
 import { Suspense, type ReactNode } from "react";
 import Breaks from "../../fixture/app/Breaks.tsx";
+import BreaksReact, { type BreakingPoint } from "./BreaksReact.tsx";
 import Counter from "../../fixture/app/Counter.tsx";
 import { Collection, CollectionItem } from "./Collection.tsx";
 import FormWithClientAction from "./FormWithClientAction.tsx";
@@ -145,6 +146,20 @@ export const BrokenClientComponentPage = ({ where }: { where: "shell" | "suspens
   </Document>
 );
 
+async function LatePartThatBreaksReact({ at }: { at: BreakingPoint }) {
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  return <BreaksReact at={at} />;
+}
+
+const PageThatBreaksReact = ({ at }: { at: BreakingPoint }) => (
+  <Document title="Breaks React">
+    <h1>The shell</h1>
+    <Suspense fallback={<p>One moment</p>}>
+      <LatePartThatBreaksReact at={at} />
+    </Suspense>
+  </Document>
+);
+
 const MESSAGE_THAT_BREAKS_THE_ERROR_PAGE = "Broken, and the error page as well";
 function BrokenTwice(): ReactNode {
   throw new Error(MESSAGE_THAT_BREAKS_THE_ERROR_PAGE);
@@ -200,6 +215,13 @@ export const csp: Csp = {
 
 /** The pages without a Content Security Policy, so that they stream. */
 export const STREAMED_PATH_PREFIX = "/streamed/";
+
+/** Per path, with and without streaming. */
+export const pagesThatBreakReact = Object.fromEntries(
+  (["digest", "then", "write"] as const).flatMap((at) =>
+    ["/", STREAMED_PATH_PREFIX].map((prefix) => [`${prefix}breaks-react/${at}`, <PageThatBreaksReact key={at} at={at} />]),
+  ),
+);
 
 function LogsWhenRendered(): ReactNode {
   console.log("fixture: the slow part rendered");

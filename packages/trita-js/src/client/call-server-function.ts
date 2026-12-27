@@ -75,7 +75,11 @@ function navigateAway(target: URL): Promise<never> {
   addEventListener("pageshow", (event) => {
     if (event.persisted) window.location.reload();
   });
+  const removeHash = (url: string) => url.split("#")[0];
+  const isAnchorOfThisPage = target.href.includes("#") && removeHash(target.href) === removeHash(window.location.href);
   window.location.assign(target);
+  // For the browser that is no new page. Without JavaScript the form does load it again, with the new data.
+  if (isAnchorOfThisPage) window.location.reload();
   return new Promise<never>(() => {});
 }
 
@@ -93,7 +97,7 @@ async function callServerFunction(serverFunctionId: string, args: unknown[]): Pr
   const encodedArguments = encodeReply(args, { temporaryReferences });
   encodedArguments.catch(() => {}); // sendCall() handles it, but maybe much later
   const outcome = await sendInTurn(async () => sendCall(serverFunctionsPath, serverFunctionId, await encodedArguments, temporaryReferences));
-  // Outside its turn: it never resolves, and the page can stay (a download, or only another #hash).
+  // Outside its turn: it never resolves, and the page can stay (a download).
   return "redirectTarget" in outcome ? navigateAway(outcome.redirectTarget) : outcome.returnValue;
 }
 

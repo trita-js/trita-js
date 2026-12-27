@@ -310,6 +310,55 @@ describe("startCsp() with setCspHeaders", () => {
   });
 });
 
+describe("the warning in dev knows how a browser reads a source", () => {
+  const isWarnedAbout = async (allowed: string, directive: "img-src" | "connect-src", url: string) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    // A path of its own, because the warning comes once per path.
+    await runInRequestScope(new Request(`https://example.com/${encodeURIComponent(`${allowed} ${url}`)}`), () => {
+      const inProgress = startCsp({
+        policy: {},
+        setCspHeaders: (_report, { headers }) => headers.set("Content-Security-Policy", `${directive} ${allowed}`),
+      });
+      addCspSrc(directive, url);
+      return inProgress.complete(new Response("<p>", { headers: { "Content-Type": "text/html" } }));
+    });
+    const isWarned = warn.mock.calls.length > 0;
+    warn.mockRestore();
+    return isWarned;
+  };
+
+  test.each([
+    ["https://*.example.com", "https://cdn.example.com/a.png"],
+    ["cdn.example.com", "https://cdn.example.com/a.png"],
+    ["*.example.com", "https://a.b.example.com/a.png"],
+    ["http://cdn.example.com", "https://cdn.example.com/a.png"],
+    ["HTTPS://CDN.example.com", "https://cdn.example.com/a.png"],
+    ["https://cdn.example.com:*", "https://cdn.example.com:8443/a.png"],
+    ["https://cdn.example.com:443", "https://cdn.example.com/a.png"],
+    ["https://cdn.example.com/images/", "https://cdn.example.com/images/a.png"],
+    ["'self' https:", "https://cdn.example.com/a.png"],
+  ])("%s allows %s", async (allowed, url) => {
+    expect(await isWarnedAbout(allowed, "img-src", url)).toBe(false);
+  });
+
+  test.each([
+    ["https://*.example.com", "https://example.com/a.png"],
+    ["https://cdn.example.com", "https://cdn.example.com.evil.example/a.png"],
+    ["https://cdn.example.com", "http://cdn.example.com/a.png"],
+    ["https://cdn.example.com", "https://cdn.example.com:8443/a.png"],
+    ["https://cdn.example.com/images", "https://cdn.example.com/images/a.png"],
+    ["'self'", "https://cdn.example.com/a.png"],
+    ["'none'", "https://cdn.example.com/a.png"],
+  ])("%s does not allow %s", async (allowed, url) => {
+    expect(await isWarnedAbout(allowed, "img-src", url)).toBe(true);
+  });
+
+  test("ws: also allows wss:, and https: does not", async () => {
+    expect(await isWarnedAbout("ws:", "connect-src", "wss://live.example.com/")).toBe(false);
+    expect(await isWarnedAbout("https:", "connect-src", "wss://live.example.com/")).toBe(true);
+  });
+});
+
 describe("parseCsp()", () => {
   test("names in lowercase, the first of a repeated directive, and {} without a header", () => {
     expect(parseCsp("Script-Src 'self'  https://a.example.com; ;script-src *; upgrade-insecure-requests")).toEqual({

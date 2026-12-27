@@ -198,6 +198,25 @@ describe.each(ADAPTERS)("adapter %s", (adapter) => {
     expect(await response.text()).toContain("<h1>Error</h1>");
   });
 
+  test.each(["/breaks-react/digest", "/streamed/breaks-react/digest"])("%s, where a part throws something that Trita.js cannot read: the page is complete, without that part", async (pathname) => {
+    const response = await get(pathname);
+    expect(response.status).toBe(200);
+    expect(await response.text()).toMatch(/The shell[^]*<\/html>$/);
+  }, 5000);
+
+  test.each(["/breaks-react/then", "/breaks-react/write"])("%s, where React gives up on a page that does not stream: the error page, not a page without content", async (pathname) => {
+    const response = await get(pathname);
+    expect(response.status).toBe(500);
+    expect(await response.text()).toContain("<h1>Error</h1>");
+  }, 5000);
+
+  test.each(["/streamed/breaks-react/then", "/streamed/breaks-react/write"])("%s, where React gives up after the shell was sent: the response is cut off, instead of waiting forever", async (pathname) => {
+    const response = await get(pathname);
+    expect(response.status).toBe(200);
+    await expect(response.text()).rejects.toThrow("terminated");
+    expect((await get("/")).status).toBe(200);
+  }, 5000);
+
   /** What the error reporter of the fixture got for this path (pages.logReportedError). */
   const reportedErrors = (pathname: string) =>
     [...log().matchAll(/^reported (.*)$/gm)]

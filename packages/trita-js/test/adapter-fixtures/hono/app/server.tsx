@@ -44,6 +44,7 @@ app.get("/broken", (c) => renderHtmlResponse(c, <pages.BrokenPage />));
 app.get("/broken-part", (c) => renderHtmlResponse(c, <pages.BrokenPartPage />));
 app.get("/broken-client-component", (c) => renderHtmlResponse(c, <pages.BrokenClientComponentPage where="shell" />));
 app.get("/broken-client-component-part", (c) => renderHtmlResponse(c, <pages.BrokenClientComponentPage where="suspense" />));
+for (const [pathname, page] of Object.entries(pages.pagesThatBreakReact)) app.get(pathname, (c) => renderHtmlResponse(c, page));
 app.get("/broken-error-page", (c) => renderHtmlResponse(c, <pages.PageWithBrokenErrorPage />));
 app.get("/redirect", (c) => renderHtmlResponse(c, <pages.RedirectingPage />));
 app.get("/upstream-error", () => pages.throwUpstreamError());

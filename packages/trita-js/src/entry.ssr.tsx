@@ -8,6 +8,7 @@ import {
   PAGE_PAYLOAD_ATTRIBUTE,
   PAGE_PAYLOAD_GLOBAL,
   PAGE_SETTINGS_ELEMENT_ID,
+  readErrorDigest,
   readRenderErrorMeaning,
   type PagePayloadPiece,
   type PageSettings,
@@ -137,6 +138,15 @@ export function renderHtml(
       output.close();
     };
 
+    /** The visitor must not wait for the rest. Before the first byte, the response becomes the error page. */
+    const giveUp = (error: unknown) => {
+      reject(error);
+      if (isClosed) return;
+      isClosed = true;
+      output.error(error);
+      void payloadReader.cancel(error).catch(() => {});
+    };
+
     const destination = Object.assign(
       new Writable({
         write(chunk: Uint8Array, _encoding, callback) {
@@ -148,6 +158,10 @@ export function renderHtml(
           isHtmlComplete = true;
           closeWhenComplete();
           callback();
+        },
+        destroy(error, callback) {
+          if (!isHtmlComplete) giveUp(error);
+          callback(error);
         },
       }),
       {
@@ -211,6 +225,7 @@ export function renderHtml(
     const bootstrapModules = [getClientEntryUrl()];
     if (import.meta.env.DEV) bootstrapModules.push(devReloadScriptUrl);
 
+    let isShellReady = false;
     let isAllReady = false;
     let isSending = false;
     const startSending = () => {
@@ -226,6 +241,7 @@ export function renderHtml(
       // for everything. A Content Security Policy would block that script, and without JavaScript the part stays hidden.
       progressiveChunkSize: options.canRenderCompletely ? Infinity : undefined,
       onShellReady() {
+        isShellReady = true;
         rendersCompletely = options.rendersCompletelyAtShell();
         if (!rendersCompletely || isAllReady) startSending();
       },
@@ -236,16 +252,22 @@ export function renderHtml(
       onShellError(error) {
         reject(error);
       },
-      onError(error) {
+      onError(error, errorInfo) {
+        if (options.signal.aborted) return;
+        // React names the component of an error in one part. Without one it stops the whole page, and says so nowhere
+        // else: onAllReady never comes, or the document ends without its content.
+        const hasReactGivenUp = isShellReady && !errorInfo.componentStack;
+        if (isClosed) return hasReactGivenUp ? giveUp(error) : undefined;
         // An error with a digest was already reported in the rsc environment.
-        if (options.signal.aborted || isClosed) return;
-        const meaning = readRenderErrorMeaning((error as { digest?: unknown })?.digest);
+        const digest = readErrorDigest(error);
+        const meaning = readRenderErrorMeaning(digest);
         if (meaning) {
           // In the shell this goes nowhere: the shell fails, and the response gets the real status.
           waitingHtml += metaForStreamedRenderError(meaning, options.settings.url);
           if (!htmlOfCurrentFlush) sendWaitingHtml();
         }
-        if (!(error as { digest?: unknown })?.digest) options.onClientComponentError?.(error);
+        if (!digest) options.onClientComponentError?.(error);
+        if (hasReactGivenUp) giveUp(error);
       },
     });
     if (options.signal.aborted) stream.abort(options.signal.reason);

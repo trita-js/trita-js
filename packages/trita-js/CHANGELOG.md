@@ -6,6 +6,10 @@ What changes for an app that uses `trita-js`. Before 1.0, a minor version (0.2.0
 ## Unreleased
 
 - In dev, a warning when a page calls `reportCachePrivate()` or `reportCacheNoStore()` on a route without `httpCacheHeaders()`: its response then gets no `Cache-Control`.
+- A `redirect()` in a server function to the current address with a `#…` loads the page again. The form stayed pending forever, and showed the old data.
+- A page no longer waits forever, or arrives without content, when React gives up on it, such as for a thrown value that cannot be read. The visitor gets the error page, or the response is cut off if it had started already.
+- In dev, no more warning that `setCspHeaders` blocks something that the policy allows with a wildcard, or with a host without `https://`.
+- In dev, the old cache after an edit of the file with `createCache()` goes away with the next garbage collection. Until a restart, every page also asked its store for the time.
 
 ## 0.1.1
 

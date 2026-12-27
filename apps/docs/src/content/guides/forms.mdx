@@ -166,8 +166,10 @@ export default function CommentForm({ slug }: { slug: string }) {
 
 The form stays pending until the next page is there. If the data is in a [cache](/caching-data), call `invalidateTags()` first.
 
-A redirect to the current address with only another `#…` does not load the page again. Leave out the hash if the data has
-to be new.
+A redirect to the current address with a `#…` loads the page again too, so the data is new.
+
+**Do not redirect to a download.** The browser then keeps the page, so the form stays pending. Return the address of the
+file instead, and show a link to it.
 
 ## Set a cookie
 
