@@ -79,7 +79,8 @@ function navigateAway(target: URL): Promise<never> {
   const isAnchorOfThisPage = target.href.includes("#") && removeHash(target.href) === removeHash(window.location.href);
   window.location.assign(target);
   // For the browser that is no new page. Without JavaScript the form does load it again, with the new data.
-  if (isAnchorOfThisPage) window.location.reload();
+  // Two frames later the browser has scrolled to the anchor. Before that, reload() goes back to the old position.
+  if (isAnchorOfThisPage) requestAnimationFrame(() => requestAnimationFrame(() => window.location.reload()));
   return new Promise<never>(() => {});
 }
 

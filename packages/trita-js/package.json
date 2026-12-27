@@ -86,6 +86,7 @@
     "prepack": "node scripts/require-pnpm.js && pnpm build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:browser": "vitest run --config vitest.browser.config.ts",
     "test:packed": "node scripts/test-packed-package.js"
   },
   "dependencies": {
@@ -110,6 +111,7 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "hono": "^5.0.5",
+    "playwright": "^1.66.1",
     "react": "catalog:",
     "react-dom": "catalog:",
     "typescript": "^7.1.2",

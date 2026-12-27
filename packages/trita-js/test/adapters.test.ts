@@ -1,12 +1,11 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { readdirSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { createBuilder } from "vite";
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { readPagePayloadPiece, type PagePayloadPiece } from "../src/client/shared-with-server.ts";
-import { trita } from "../src/vite.ts";
+import { buildForProduction, startServer } from "./production-server.ts";
 
 /**
  * The contract that every adapter keeps: the same routes (test/adapter-fixtures/shared/pages.tsx), a
@@ -20,56 +19,6 @@ const BUILD_ID = "adapters";
 
 const fixtureRoot = (adapter: string) => fileURLToPath(new URL(`./adapter-fixtures/${adapter}`, import.meta.url));
 
-async function build(root: string) {
-  rmSync(path.join(root, "dist"), { recursive: true, force: true });
-  // Like `vite build`: NODE_ENV production (Vitest sets "test", and then JSX becomes development JSX).
-  const environment = { NODE_ENV: process.env.NODE_ENV, TRITA_BUILD_ID: process.env.TRITA_BUILD_ID };
-  process.env.NODE_ENV = "production";
-  process.env.TRITA_BUILD_ID = BUILD_ID;
-  try {
-    const builder = await createBuilder({
-      root,
-      mode: "production",
-      configFile: false,
-      logLevel: "error",
-      plugins: [trita({ appModule: "app/server.tsx", productionServerModule: "app/production-server.ts" })],
-    });
-    await builder.buildApp();
-  } finally {
-    for (const [key, value] of Object.entries(environment)) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
-    }
-  }
-}
-
-/** Starts dist/rsc/server.js on a free port; returns the base URL, the process and what it logged so far. */
-async function start(root: string): Promise<{ url: string; child: ChildProcess; log: () => string }> {
-  // Without TEST (Vitest sets it) and CI (GitHub Actions does): otherwise srvx (the fetch fixture) prints no address, and
-  // does not shut down gracefully.
-  const { TEST: _test, CI: _ci, ...environment } = process.env;
-  const child = spawn(process.execPath, [path.join(root, "dist/rsc/server.js")], {
-    cwd: root, // the app serves its assets from ./dist/client, relative to where it starts
-    env: { ...environment, PORT: "0", NODE_ENV: "production" },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  let output = "";
-  child.stderr!.on("data", (chunk) => (output += chunk));
-  const url = await new Promise<string>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`server did not start:\n${output}`)), 15_000);
-    child.stdout!.on("data", (chunk) => {
-      output += chunk;
-      const port = /http:\/\/localhost:(\d+)/.exec(output)?.[1];
-      if (port) {
-        clearTimeout(timer);
-        resolve(`http://127.0.0.1:${port}`);
-      }
-    });
-    child.on("close", (code) => reject(new Error(`server stopped (${code}):\n${output}`)));
-  });
-  return { url, child, log: () => output };
-}
-
 describe.each(ADAPTERS)("adapter %s", (adapter) => {
   const root = fixtureRoot(adapter);
   let url: string;
@@ -78,8 +27,8 @@ describe.each(ADAPTERS)("adapter %s", (adapter) => {
   let ids: Record<string, string>;
 
   beforeAll(async () => {
-    await build(root);
-    ({ url, child, log } = await start(root));
+    await buildForProduction(root, BUILD_ID);
+    ({ url, child, log } = await startServer(root));
     ids = await (await fetch(url + "/server-function-ids")).json();
   }, 120_000);
 
