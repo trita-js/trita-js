@@ -65,7 +65,7 @@ async function start(root: string): Promise<{ url: string; child: ChildProcess; 
         resolve(`http://127.0.0.1:${port}`);
       }
     });
-    child.on("exit", (code) => reject(new Error(`server stopped (${code}):\n${output}`)));
+    child.on("close", (code) => reject(new Error(`server stopped (${code}):\n${output}`)));
   });
   return { url, child, log: () => output };
 }
@@ -397,7 +397,7 @@ describe.each(ADAPTERS)("adapter %s", (adapter) => {
       const response = await get("/script-from-the-cms-part");
       expect(response.status).toBe(200);
       expect(response.headers.has("content-security-policy")).toBe(false);
-      expect(log()).toContain("addCspHashOfText() or addCspSrc() in a server component that is fetched");
+      await vi.waitFor(() => expect(log()).toContain("addCspHashOfText() or addCspSrc() in a server component that is fetched"));
     });
 
     test("a page without a Cache-Control of its own: rendered completely, by hash, and Trita.js fills in no Cache-Control", async () => {
