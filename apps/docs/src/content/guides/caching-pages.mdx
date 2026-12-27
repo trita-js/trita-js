@@ -102,6 +102,10 @@ export default async function AccountPage({ userId }: { userId: string }) {
 
 Use `reportCacheNoStore()` for what must not come back with the back button, such as a one-time code.
 
+Both only work on a route with <ForBase base="hono">`httpCacheHeaders()`</ForBase><ForBase base="fetch">`withHttpCacheHeaders()`</ForBase>.
+Without it the page gets no `Cache-Control` at all, so a cache may keep it for a time of its own. Trita.js warns about
+that in dev.
+
 ## Pages that depend on a header or cookie
 
 Does a page differ per language? Then a cache must keep a version for each. Read the header with `getRequestHeader()`, and

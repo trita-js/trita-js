@@ -51,7 +51,7 @@ export interface RequestScope {
   cspReportedInDev?: string;
   /** What addCspHashOfText() and addCspSrc() added. */
   cspSourcesOfThisPage: Map<CspDirectiveForSrc, Set<string>>;
-  /** Then httpCacheHeaders() sets the cache headers, Vary included. */
+  /** Then httpCacheHeaders() sets the cache headers, Vary included. false: the handler threw under it. */
   isUnderHttpCacheHeaders?: boolean;
   /** What is reported after this no longer reaches them. */
   areStreamedPageHeadersSent?: boolean;

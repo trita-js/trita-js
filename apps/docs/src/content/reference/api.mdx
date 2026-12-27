@@ -551,13 +551,18 @@ reportCachePrivate(): void
 
 The page is personal: no shared cache may keep it. The browser may, and asks again every time.
 
+Only <ForBase base="hono">[`httpCacheHeaders()`](#httpcacheheaders)</ForBase><ForBase base="fetch">[`withHttpCacheHeaders()`](#withhttpcacheheaders)</ForBase>
+makes a `Cache-Control` of this. On a route without it the response gets none, and Trita.js warns in dev.
+
 ### reportCacheNoStore()
 
 ```ts
 reportCacheNoStore(): void
 ```
 
-Nothing may keep the page, not even the browser. Wins over `reportCachePrivate()`.
+Nothing may keep the page, not even the browser. Wins over `reportCachePrivate()`, and needs
+<ForBase base="hono">[`httpCacheHeaders()`](#httpcacheheaders)</ForBase><ForBase base="fetch">[`withHttpCacheHeaders()`](#withhttpcacheheaders)</ForBase>
+in the same way.
 
 ### SetCacheHeaders
 

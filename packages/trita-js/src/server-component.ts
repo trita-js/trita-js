@@ -5,7 +5,7 @@ import { BUILD_ID_HEADER, SERVER_COMPONENT_CONTENT_TYPE } from "./client/shared-
 import { collectRenderErrors, createIdentifierPrefixForRender, registerRenderError } from "./render-to-html.tsx";
 import { getCurrentRequestScope } from "./request-scope.ts";
 import { checkedSnapshotOf, varyFromReport } from "./cache/cache-headers.ts";
-import { reportCacheHeaderContradictions } from "./cache/cache-header-contradictions.ts";
+import { reportCacheHeaderContradictions, warnAboutCacheReportWithoutHeader } from "./cache/cache-header-contradictions.ts";
 import { mayAnySharedCacheStore } from "./cache/cache-control.ts";
 import { reportMisconfiguration } from "./misconfiguration.ts";
 
@@ -45,6 +45,7 @@ export async function varyOfServerComponent(handlerHeaders: Headers): Promise<st
   const scope = getCurrentRequestScope();
   // Under httpCacheHeaders() that one sets Vary, and checks.
   if (!scope || scope.isUnderHttpCacheHeaders) return undefined;
+  warnAboutCacheReportWithoutHeader(scope, handlerHeaders);
   const report = await checkedSnapshotOf(scope.cacheReport, { isComplete: true });
   const vary = varyFromReport(report, handlerHeaders.get("vary"));
   if (mayAnySharedCacheStore(handlerHeaders)) {

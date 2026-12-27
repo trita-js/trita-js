@@ -1,4 +1,4 @@
-import { getCurrentRequestScope, type CacheReport } from "../request-scope.ts";
+import { getCurrentRequestScope, type CacheReport, type RequestScope } from "../request-scope.ts";
 import { isPrivateOrNoStore, mayAnySharedCacheStore, parseCacheControl, SHARED_CACHE_CONTROL_HEADERS } from "./cache-control.ts";
 import { headerNameInTitleCase, namesMissingInVary, type CacheReportSnapshot } from "./cache-headers.ts";
 
@@ -46,4 +46,19 @@ export function reportCacheHeaderContradictions(cacheReport: CacheReport, report
         `a cache would give the first variant to everyone. Append report.vary to its Vary, or read the header with { reportVary: false } if you vary on something else.`,
     );
   }
+}
+
+/** In dev: warns once per path when the app reported private or no-store, and nothing makes a Cache-Control of that. */
+export function warnAboutCacheReportWithoutHeader(scope: RequestScope, headers: Headers): void {
+  const { cacheReport, request } = scope;
+  if (!import.meta.env?.DEV || headers.has("cache-control") || !(cacheReport.isNoStore || cacheReport.isPrivate)) return;
+  // false: the handler threw under httpCacheHeaders(), and this is its error page.
+  if (scope.isUnderHttpCacheHeaders !== undefined) return;
+  // httpCacheHeaders() leaves another method alone too.
+  if (!request || (request.method !== "GET" && request.method !== "HEAD")) return;
+  warnOnce(
+    `[trita] ${new URL(request.url).pathname}: ${cacheReport.isNoStore ? "reportCacheNoStore()" : "reportCachePrivate()"} without httpCacheHeaders(): ` +
+      `the response gets no Cache-Control, so a cache may keep it for a default time. Add httpCacheHeaders() to this route ` +
+      `(with the fetch handler: withHttpCacheHeaders()), or set Cache-Control in the handler.`,
+  );
 }

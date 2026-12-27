@@ -9,7 +9,7 @@ import { getRedirectLocation, NotFoundSignal, ResponseSignal } from "./thrown-re
 import { isPrivateOrNoStore, mayAnySharedCacheStore, parseCacheControl } from "./cache/cache-control.ts";
 import { SERVER_FUNCTION_CACHE_CONTROL } from "./server-function-cache-control.ts";
 import { checkedSnapshotOf, varyFromReport, snapshotOf } from "./cache/cache-headers.ts";
-import { reportCacheHeaderContradictions } from "./cache/cache-header-contradictions.ts";
+import { reportCacheHeaderContradictions, warnAboutCacheReportWithoutHeader } from "./cache/cache-header-contradictions.ts";
 
 /** The ssr environment only gets a copy of an error, with its digest. This finds the original, with its class. */
 const renderErrorsByDigest = new AsyncLocalStorage<Map<string, unknown>>();
@@ -158,6 +158,8 @@ export async function renderToHtmlStream(
   if (scope && !scope.isUnderHttpCacheHeaders) {
     const vary = varyFromReport(snapshotOf(scope.cacheReport, { isComplete: rendersCompletely }), pageHeaders.get("vary"));
     if (vary) headers.set("vary", vary);
+    // An error inside <Suspense> reports no-store too, and that is not a call of the app.
+    if (!errorsBeforeShell.length) warnAboutCacheReportWithoutHeader(scope, pageHeaders);
   }
   if (scope && !scope.isUnderHttpCacheHeaders && mayAnySharedCacheStore(pageHeaders)) {
     for (const [name, value] of headers) pageHeaders.set(name, value);
