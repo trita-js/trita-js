@@ -116,6 +116,7 @@ app.get("/missing-personal", httpCacheHeaders(), (c) => renderHtmlResponse(c, <p
 app.get("/streamed/large", (c) => renderHtmlResponse(c, <pages.LargePage />));
 app.get("/large-part", (c) => renderHtmlResponse(c, <pages.LargePartPage />));
 for (const path of ["/binary-prop", "/streamed/binary-prop"]) app.get(path, (c) => renderHtmlResponse(c, <pages.BinaryPropPage />));
+for (const path of ["/collection", "/streamed/collection"]) app.get(path, (c) => renderHtmlResponse(c, <pages.CollectionPage where={c.req.query("where") ?? null} />));
 app.get("/streamed/slow-logging", (c) => renderHtmlResponse(c, <pages.SlowLoggingPage />));
 app.get("/slow-shell", (c) => renderHtmlResponse(c, <pages.SlowShellPage />));
 app.get("/headers-then-from-request", (c) => {

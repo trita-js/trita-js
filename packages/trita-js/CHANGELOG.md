@@ -7,6 +7,7 @@ What changes for an app that uses `trita-js`. Before 1.0, a minor version (0.2.0
 
 - With Hono, a visitor who leaves before the page arrives no longer counts as an error: it does not go to `console.error()` or your error reporter.
 - Server components render with the Node build of React instead of the edge build. A page with `<Suspense>` is complete a few milliseconds sooner.
+- The HTML has everything of a client component that builds itself from its `children`, such as the tables of some component libraries. It could stop after the first items, and then the browser rendered the page again.
 
 ## 0.1.0
 

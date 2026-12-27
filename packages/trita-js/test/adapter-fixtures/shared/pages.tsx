@@ -21,6 +21,7 @@ import { getRequestUrl } from "trita-js/url";
 import { Suspense, type ReactNode } from "react";
 import Breaks from "../../fixture/app/Breaks.tsx";
 import Counter from "../../fixture/app/Counter.tsx";
+import { Collection, CollectionItem } from "./Collection.tsx";
 import FormWithClientAction from "./FormWithClientAction.tsx";
 import RequestPath from "./RequestPath.tsx";
 import ShowsBytes from "./ShowsBytes.tsx";
@@ -221,6 +222,30 @@ export const SlowLoggingPage = () => (
 export const SlowShellPage = () => (
   <Document title="Slow shell">
     <SlowThenLogs />
+  </Document>
+);
+
+/** Large enough that React writes it as several pieces. */
+const LongCollection = () => (
+  <Collection>
+    {Array.from({ length: 60 }, (_, index) => (
+      <CollectionItem key={index} text={`item ${index} ${"x".repeat(100)}`} />
+    ))}
+  </Collection>
+);
+async function LongCollectionAfter({ milliseconds }: { milliseconds: number }) {
+  if (milliseconds > 0) await new Promise((resolve) => setTimeout(resolve, milliseconds));
+  return <LongCollection />;
+}
+export const CollectionPage = ({ where }: { where: string | null }) => (
+  <Document title="Collection">
+    {where === "shell" ? (
+      <LongCollection />
+    ) : (
+      <Suspense fallback={<p>Loading…</p>}>
+        <LongCollectionAfter milliseconds={where === "late-part" ? 20 : 0} />
+      </Suspense>
+    )}
   </Document>
 );
 

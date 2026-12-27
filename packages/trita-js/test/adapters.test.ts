@@ -233,6 +233,16 @@ describe.each(ADAPTERS)("adapter %s", (adapter) => {
     await vi.waitFor(() => expect(reportedErrors(path).slice(numberBefore)).toEqual(expectedErrors));
   });
 
+  test.each(["/collection", "/streamed/collection"].flatMap((pathname) => ["shell", "part", "late-part"].map((where) => `${pathname}?where=${where}`)))(
+    "%s: a client component that builds itself from its children gets all of them",
+    async (pathname) => {
+      // The first request can be slow enough to hide a race.
+      for (let request = 0; request < 3; request += 1) {
+        expect((await (await get(pathname)).text()).match(/<li>/g)).toHaveLength(60);
+      }
+    },
+  );
+
   test("the visitor leaves during the render: the rest of the page is not rendered", async () => {
     const leave = new AbortController();
     const response = await fetch(url + "/streamed/slow-logging", { signal: leave.signal });
