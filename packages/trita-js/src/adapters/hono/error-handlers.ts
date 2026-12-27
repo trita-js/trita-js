@@ -20,6 +20,10 @@ export function notFoundHandler(page: (c: Context) => ReactElement): NotFoundHan
   return async (c) => asReplacementOfPage(c, await renderHtmlResponse(c.req.raw, page(c), 404));
 }
 
+/** Hono puts a thrown value that is not an Error in one, as its cause. The reason of an abort can be such a value. */
+const isAbort = (error: unknown, { req }: Context): boolean =>
+  isAbortOfRequest(error, req.raw) || (error instanceof Error && isAbortOfRequest(error.cause, req.raw));
+
 async function responseForError(error: Error, c: Context, pages: ErrorPages): Promise<Response> {
   if (error instanceof ResponseSignal) return withContextCookies(c, error.response);
   if (error instanceof NotFoundSignal) {
@@ -28,7 +32,7 @@ async function responseForError(error: Error, c: Context, pages: ErrorPages): Pr
     } catch (notFoundPageError) {
       // A notFound() in the 404 page itself would never end.
       if (notFoundPageError instanceof NotFoundSignal) return responseForError(new Error("[trita] The 404 page called notFound()"), c, pages);
-      return responseForError(notFoundPageError instanceof Error ? notFoundPageError : new Error(String(notFoundPageError)), c, pages);
+      return responseForError(notFoundPageError instanceof Error ? notFoundPageError : new Error(String(notFoundPageError), { cause: notFoundPageError }), c, pages);
     }
   }
   if (error instanceof HTTPException) {
@@ -36,11 +40,12 @@ async function responseForError(error: Error, c: Context, pages: ErrorPages): Pr
     return withContextCookies(c, error.getResponse());
   }
 
-  if (isAbortOfRequest(error, c.req.raw)) return new Response(null, { status: 500 });
+  if (isAbort(error, c)) return new Response(null, { status: 500 });
   reportServerError(error, { request: c.req.raw, didRequestFail: true });
   try {
     return await renderHtmlResponse(c.req.raw, pages.error(error, c), 500);
   } catch (errorPageError) {
+    if (isAbort(errorPageError, c)) return new Response(null, { status: 500 });
     reportServerError(new Error("[trita] The error page failed as well", { cause: errorPageError }), { request: c.req.raw, didRequestFail: true });
     return new Response("Internal Server Error", { status: 500 });
   }

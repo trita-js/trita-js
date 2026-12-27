@@ -87,6 +87,7 @@ export async function responseForThrownValue(error: unknown, request: Request, e
   try {
     return await renderHtmlResponse(request, errorPages.error(normalizedError, request), { status: 500 });
   } catch (errorPageError) {
+    if (isAbortOfRequest(errorPageError, request)) return new Response(null, { status: 500 });
     reportServerError(new Error("[trita] The error page failed as well", { cause: errorPageError }), { request, didRequestFail: true });
     return new Response("Internal Server Error", { status: 500 });
   }

@@ -237,6 +237,12 @@ describe.each(ADAPTERS)("adapter %s", (adapter) => {
     expect(log()).not.toContain("[trita] Error");
   });
 
+  test("the visitor leaves before the response: not an error of the app", async () => {
+    await expect(fetch(url + "/slow-shell", { signal: AbortSignal.timeout(100) })).rejects.toThrow();
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    expect(reportedErrors("/slow-shell")).toEqual([]);
+  });
+
   test("redirect() in a server component: 303 with the cookie of the redirect", async () => {
     const response = await get("/redirect");
     expect(response.status).toBe(303);

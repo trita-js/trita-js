@@ -217,6 +217,13 @@ export const SlowLoggingPage = () => (
   </Document>
 );
 
+/** Nothing of this page arrives before its slow part. */
+export const SlowShellPage = () => (
+  <Document title="Slow shell">
+    <SlowThenLogs />
+  </Document>
+);
+
 /** The cache of the fixtures. */
 export const cache = createCache({ store: createMemoryStore(), version: "adapters" });
 
