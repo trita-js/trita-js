@@ -84,7 +84,8 @@ imperative and without a period. Branches use the same types, as in
 - **The first line** is 72 characters at most. The body says why, when that is not obvious.
 - **A change that breaks an app** gets a `!` (`feat!: rename invalidate() to invalidateTags()`), and a footer that says
   what the app has to change: `BREAKING CHANGE: replace invalidate("a") with invalidateTags(["a"])`.
-- **The changelog is written by hand**, for whoever uses the package. It is not made from the commits.
+- **The changelog is written by hand**, for whoever uses the package. It is not made from the commits. A change adds its
+  line under `## Unreleased`, and the commit of a release replaces that heading with the version.
 - **`main` is the newest version**, and can always be released. A change gets a short branch from `main` and comes back
   through a pull request. In a fork, the name of the branch is up to you.
 - **A pull request is squashed** into one commit: its title follows the rules for a commit.

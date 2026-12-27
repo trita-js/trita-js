@@ -3,7 +3,7 @@
 What changes for an app that uses `trita-js`. Before 1.0, a minor version (0.2.0) may break an app; a patch version
 (0.1.1) does not.
 
-## Unreleased
+## 0.1.1
 
 - With Hono, a visitor who leaves before the page arrives no longer counts as an error: it does not go to `console.error()` or your error reporter.
 - Server components render with the Node build of React instead of the edge build. A page with `<Suspense>` is complete a few milliseconds sooner.
