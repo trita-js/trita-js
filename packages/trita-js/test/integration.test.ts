@@ -3,7 +3,7 @@ import { readdirSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createBuilder } from "vite";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { trita } from "../src/vite.ts";
 
 /**
@@ -84,12 +84,13 @@ async function start(extraEnvironment: Record<string, string | undefined> = {}):
         resolve(`http://127.0.0.1:${port}`);
       }
     });
-    child.on("exit", (code) => reject(new Error(`server stopped (${code}):\n${output}`)));
+    child.on("close", (code) => reject(new Error(`server stopped (${code}):\n${output}`)));
   });
   const stop = () => {
     child.kill("SIGTERM");
     servers.delete(child);
   };
+  // The log and the response come over their own pipe: a test that expects a message has to wait for it.
   return { url, log: () => output, stop };
 }
 
@@ -244,7 +245,7 @@ describe("streaming and errors", () => {
     expect(res.status).toBe(500);
     expect(await res.text()).toContain("<h1>Error</h1>");
     // Once: React reports it, and errorHandler() gets it as well.
-    expect(server.log().match(/Error: broken in a client component/g)).toHaveLength(1);
+    await vi.waitFor(() => expect(server.log().match(/Error: broken in a client component/g)).toHaveLength(1));
   });
 
   test("getRequestCookie() on a page per visitor: the value, no warning", async () => {
@@ -273,7 +274,7 @@ describe("streaming and errors", () => {
     expect(readPagePayload(html)).toMatch(/"digest":"trita-\d+;not-found"/);
     // The meta comes after the shell, inside <body>.
     expect(html.indexOf("noindex")).toBeGreaterThan(html.indexOf("<body"));
-    expect(server.log()).toMatch(/notFound\(\) inside <Suspense>/);
+    await vi.waitFor(() => expect(server.log()).toMatch(/notFound\(\) inside <Suspense>/));
   });
 
   test("redirect() inside <Suspense>: 200, with a refresh to the URL and the URL in the digest", async () => {
@@ -292,7 +293,7 @@ describe("streaming and errors", () => {
     const html = await res.text();
     expect(html).toContain("Waiting for the account");
     expect(html).not.toContain('http-equiv="refresh"');
-    expect(server.log()).toContain("[trita] redirect() in a streamed part to a URL that is not http(s), ignored: javascript:alert(1)");
+    await vi.waitFor(() => expect(server.log()).toContain("[trita] redirect() in a streamed part to a URL that is not http(s), ignored: javascript:alert(1)"));
   });
 
   test("notFound() and redirect() in the shell keep their real status", async () => {
@@ -306,7 +307,7 @@ describe("streaming and errors", () => {
     expect(html).toContain("This part works");
     // The marker from React for the browser: render this boundary yourself.
     expect(html).toContain("<!--$!-->");
-    expect(server.log()).toContain("broken in a client component");
+    await vi.waitFor(() => expect(server.log()).toContain("broken in a client component"));
   });
 });
 
@@ -542,7 +543,7 @@ describe("serverFunctions()", () => {
     )?.[1];
     expect(fileHash).toBeTruthy();
     expect((await call(`${fileHash}#explodeOnLoad`, "[]")).status).toBe(500);
-    expect(server.log()).toContain("broken-functions does not load");
+    await vi.waitFor(() => expect(server.log()).toContain("broken-functions does not load"));
   });
 
   // The internal contract with @vitejs/plugin-rsc: an inline server function goes into the payload of the
@@ -807,7 +808,7 @@ describe("runServerFunctionFromForm(): forms with a server function without Java
 
     test("an ordinary function instead of a server function: an error (500), not a silent undefined", async () => {
       expect((await fetch(server.url + "/result-of-ordinary-function")).status).toBe(500);
-      expect(server.log()).toContain("getServerFunctionResult()");
+      await vi.waitFor(() => expect(server.log()).toContain("getServerFunctionResult()"));
     });
   });
 });
